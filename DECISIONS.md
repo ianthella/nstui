@@ -518,3 +518,8 @@ Decision: Push with a GIT_ASKPASS helper that prints GITHUB_TOKEN for the userna
 Alternatives considered: A credential in the remote URL (rejected, see the clone entries). A git credential store file (writes the secret to disk).
 Reason: The helper keeps the token out of .git/config and out of the repository. The token is read from the environment only.
 Outcome: Recorded in HANDOFF.md with the CI result after the push.
+
+## 2026-12-31: M4.1 push and CI result
+
+Decision: Record the push and the CI result for the M4.1 code commit.
+Outcome: The push of `577a39d..0e8c8e6` succeeded on the first attempt with the GIT_ASKPASS helper. The helper was syntax-checked, deleted after use, and `.git/config` was checked for a token afterwards (none). CI run 53024641032 on 0e8c8e6 completed with success on the Linux runner. HANDOFF.md records this run.

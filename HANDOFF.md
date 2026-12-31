@@ -47,6 +47,8 @@ Toolchain: Rust 1.85.1 (CI pin). Use `--locked` everywhere. Cargo.lock is commit
 - Manual live smoke check (never in CI): `NSTUI_LIVE_NATION=testlandia cargo test --locked --test http_client live_ -- --ignored`
 - Manual shell smoke check (never in CI): run the built binary in a real terminal, or under a PTY. Press `n` at the first-launch prompt and confirm the config file gains `updates_enabled=false`; press `q` and confirm exit 0. Esc at the prompt must create no config file.
 
+CI run 53024641032 on the M4.1 code commit 0e8c8e6 passed every step (format check, clippy with `-D warnings`, and tests on the pinned Rust 1.85.1 toolchain).
+
 Local status on 2026-12-31 (M4.1): format check, clippy with `-D warnings`, and `cargo test --locked` pass on Rust 1.85.1 (72 unit tests, 1 binary test, 11 http_client tests with 1 ignored live test, 5 official_endpoints tests, 2 tui_shell tests). The ignored live test was not rerun.
 
 Local format and lint setup (sandbox only, not part of the repo): the system Debian toolchain has no rustfmt or clippy. Install a minimal rustup 1.85.1 toolchain with `RUSTUP_HOME` and `CARGO_HOME` set to directories outside the repository, with `-c rustfmt -c clippy`, then put its bin directory first on PATH. Remove those directories at the end of the session.
