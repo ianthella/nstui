@@ -436,3 +436,10 @@ Decision: Complete M3 as scoped (terminal setup and restore, event loop, mouse, 
 Alternatives considered: Split M3 so the config file lands first and the TUI second. Wire a live version check into the Home screen to prove the client link. Choose a default license to close the MASTER.md Open item.
 Reason: AGENTS.md allows a split only when a milestone is too large for one session, and every M3 item was completable and testable here without a terminal, using ratatui's TestBackend and pure app actions. A live call in the shell would put network behavior on the loop thread question M4 owns, and CI must never call the live API. The license is reserved to the user (see the M1 entry).
 Outcome: M3 is checked off in MASTER.md. M4 is the next milestone and was not started.
+
+## 2026-12-31: M3 CI result and push
+
+Decision: Record that the M3 code push used the GIT_ASKPASS helper reading GITHUB_TOKEN from the environment, with the helper syntax-checked, deleted after use, and the remote URL verified clean afterwards. Record the CI result for the code commit.
+Alternatives considered: Put the token in the push URL (rejected, see the clone entries). Skip checking CI because the format and lint gate passed locally.
+Reason: The helper is the sanctioned way to push without a credential in the URL or remote config, and HANDOFF.md requires checking the CI result after every push. The sandbox build is slow on JuiceFS, so the CI run on a Linux runner is also an independent timing data point.
+Outcome: The push succeeded (`713558e..43a1e86`) on the first attempt and the helper was deleted. CI run 53012011463 on the M3 code commit 43a1e86 passed every step: format check, clippy with `-D warnings`, and tests on the pinned Rust 1.85.1 toolchain. HANDOFF.md records this run.

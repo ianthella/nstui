@@ -22,7 +22,7 @@ Nothing.
 
 None that stop M4.
 
-Format and lint gate: verified locally in M3 with a full rustup Rust 1.85.1 toolchain (see DECISIONS.md), and CI runs the same checks on every push. Check the CI result after every push.
+Format and lint gate: verified locally in M3 with a full rustup Rust 1.85.1 toolchain (see DECISIONS.md), and CI runs the same checks on every push. CI run 53012011463 on the M3 code commit 43a1e86 passed all steps. Check the CI result after every push.
 
 ## Open questions
 
