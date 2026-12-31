@@ -1,0 +1,8 @@
+HTTP/2 200 
+content-type: text/plain
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 48
+ratelimit-reset: 29
+
+Your UserAgent is: nstui/0.1.0 (https://github.com/ianthella/nstui; nation: testlandia)

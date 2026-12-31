@@ -1,0 +1,11 @@
+HTTP/2 200 
+content-type: text/xml; charset=utf-8
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 46
+ratelimit-reset: 27
+
+<NATION id="testlandia">
+<NAME>Testlandia</NAME>
+<REGION>Testregionia</REGION>
+</NATION>

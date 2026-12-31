@@ -7,6 +7,7 @@ description = "Terminal client for NationStates"
 publish = false
 
 [dependencies]
+ureq = { version = "2.12.1", default-features = false, features = ["tls"] }
 
 [lints.rust]
 unsafe_code = "forbid"

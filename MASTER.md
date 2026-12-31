@@ -41,13 +41,13 @@ These were decided by the user. Do not reopen them without asking.
 - License: not chosen. Left open in M1 because the license is a legal choice for the user. Asked in HANDOFF.md.
 - TUI crates: decided by agent in M1 (ratatui with crossterm, added in M3). See DECISIONS.md, 2026-12-31 entries.
 - Config file location and format: decided by agent in M1 (plain key=value file under %APPDATA%\nstui, parsed by hand, no passwords stored). See DECISIONS.md.
-- Credential storage for X-Pin and autologin: not chosen. Decided in M2 with the first authenticated call. Must be logged in DECISIONS.md then.
+- Credential storage for X-Pin and autologin: decided in M2 (in memory only, never in the config file). Any persistence needs a secure store decision in M3 or M4 before an authenticated call ships. See DECISIONS.md, 2026-12-31, M2 credential storage.
 
 ## Milestones
 
 - [x] M0: API inventory. Read the official NationStates API docs. Find unofficial and internal endpoints. Fill in the API inventory below with method, source, auth, rate limit, status, and last verified date.
 - [x] M1: Project skeleton. Cargo project, module layout, format and lint config, release profile, fast CI checks on push. Record build and test commands in HANDOFF.md.
-- [ ] M2: Core client. HTTP layer, User-Agent, rate limiter, backoff, caching, typed errors, fixture-based tests.
+- [x] M2: Core client. HTTP layer, User-Agent, rate limiter, backoff, caching, typed errors, fixture-based tests.
 - [ ] M3: TUI shell. Terminal setup and restore, event loop, mouse, colors, navigation, config file, first-launch prompt for updates.
 - [ ] M4: Official endpoints. Implement by area. Split into items as needed and record the split.
 - [ ] M5: Unofficial and internal endpoints. Each in its own module with source note and last verified date.
@@ -115,22 +115,25 @@ Confirmed in M0 on 2026-12-31 from the official API documentation, with live smo
 - Script Rules prohibited actions (never through HTML, manual or automatic, and no tool assistance): creating a nation, answering or dismissing an issue, sending a telegram. Use the official API for issues and telegrams.
 - Script Rules restricted actions (manual only, one request at a time): posting messages, suppression actions, region moves, endorsements, bans and ejects, anything that generates a Happenings line in a region, the WA, or other nations, forum requests as the logged-in user, any Trading Card action, special-event mini-game commands, and loading the Reports page. Confirm the classification of each internal endpoint in the inventory before any implementation.
 - Open questions carried forward: authenticated form fields for region control, settings, telegrams, change region, and UN status are unverified because no test session was available in M0. Internal endpoint rate limits are not published by the site. Whether /cgi-bin/endorse.cgi accepts an action value other than endorse is unverified.
+- M2 recheck (2026-12-31): live `a=version` still returned 13, and live `a=useragent` echoed the nstui User-Agent. The client pins `v=13` by default on api.cgi requests (`ApiVersion::CURRENT`) and never duplicates an existing `v` parameter. Rate limiting is implemented from the `RateLimit-*` headers plus `Retry-After` (and `X-Retry-After`, used by the Telegrams API). No limit value is hardcoded.
+- User-Agent format set in M2: `nstui/<version> (https://github.com/ianthella/nstui; nation: <normalized-nation>)`, with the nation segment omitted before a nation is configured.
+- Authentication helpers implemented in M2: `X-Pin`, `X-Password`, and `X-Autologin` headers from in-memory credentials, with capture of `X-Pin` and `X-Autologin` from login response headers. No authenticated live call has been made (no test session was available).
 
 ## Architecture
 
 Defined in M1 (2026-12-31). The layout below matches the repository. Modules are empty stubs until their milestone.
 
-- `src/main.rs`: entry point. M1 handles `--version` and `-V` only.
+- `src/main.rs`: entry point. Handles `--version` and `-V` only (unchanged in M2). `src/lib.rs` exposes the library modules.
 - `src/app/`: application state and event handling (M3).
 - `src/ui/`: rendering and input (M3).
 - `src/api/official/`: official endpoints (M4).
 - `src/api/unofficial/`: unofficial endpoints (M5).
 - `src/api/internal/`: internal endpoints (M5).
 - `src/api/mod.rs`: declares the three API areas. Each area is its own module behind a clear boundary.
-- `src/http/`: client, User-Agent, rate limiting, backoff, caching (M2).
+- `src/http/`: core client (M2). Submodules: `client` (execute loop, version pinning), `transport` (trait plus ureq over rustls), `user_agent`, `auth` (nation name and in-memory credentials), `rate_limit` (header-driven limiter), `backoff` (retry delays with jitter), `cache` (bounded in-memory GET cache with conditional revalidation), `request`, `response`, `error`, `http_date`.
 - `src/config/`: config file load and save (M3).
 - `src/update/`: update check, download, verification, swap (M6).
-- `tests/fixtures/`: recorded responses for tests (M2 onward). Holds a `.gitkeep` until then.
+- `tests/fixtures/`: recorded responses for tests (M2 onward). M2 recorded `version.txt`, `useragent.txt`, `world_numnations.txt`, and `nation_testlandia.txt` from the live API on 2026-12-31, keeping only the status line, content type, and rate limit headers.
 
 Build and test commands are in HANDOFF.md.
 
@@ -143,3 +146,4 @@ None yet. Record measurements with the method used.
 Record at each release. Method: `cargo build --release --locked`, then the byte size of `target/release/nstui`. The release profile strips symbols.
 
 - 2026-12-31, M1 skeleton (`--version` only), Linux x86_64, Rust 1.85.1 (Debian system toolchain): 330,160 bytes. Windows target not built in M1 because no Windows target is installed in the sandbox. The first Windows size is recorded in M7.
+- 2026-12-31, M2 (Linux x86_64, Rust 1.85.1 rustup toolchain): `target/release/nstui` is 321,944 bytes. The binary still handles only `--version`, so the HTTP code is not linked into it yet and this number does not show the HTTP dependency cost. A temporary probe binary that called the client measured 1,743,304 bytes (built from an example file, measured, then removed before commit). The first linked application size, and the Windows size, are recorded in M7. A full `cargo update` is not safe on the Rust 1.85 pin: `idna_adapter` is held at 1.2.0 in Cargo.lock (see DECISIONS.md).

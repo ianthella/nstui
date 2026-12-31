@@ -1,12 +1,5 @@
 //! nstui entry point.
 
-mod api;
-mod app;
-mod config;
-mod http;
-mod ui;
-mod update;
-
 use std::process::ExitCode;
 
 fn version_text() -> String {

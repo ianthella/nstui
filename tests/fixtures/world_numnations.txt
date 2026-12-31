@@ -1,0 +1,10 @@
+HTTP/2 200 
+content-type: text/xml; charset=utf-8
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 47
+ratelimit-reset: 28
+
+<WORLD>
+<NUMNATIONS>339442</NUMNATIONS>
+</WORLD>
