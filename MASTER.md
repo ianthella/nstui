@@ -38,14 +38,15 @@ These were decided by the user. Do not reopen them without asking.
 
 ## Open
 
-- License: not chosen.
-- TUI crates: not chosen. Agent decides and logs in DECISIONS.md.
-- Config file location and format: not chosen. Agent decides and logs.
+- License: not chosen. Left open in M1 because the license is a legal choice for the user. Asked in HANDOFF.md.
+- TUI crates: decided by agent in M1 (ratatui with crossterm, added in M3). See DECISIONS.md, 2026-12-31 entries.
+- Config file location and format: decided by agent in M1 (plain key=value file under %APPDATA%\nstui, parsed by hand, no passwords stored). See DECISIONS.md.
+- Credential storage for X-Pin and autologin: not chosen. Decided in M2 with the first authenticated call. Must be logged in DECISIONS.md then.
 
 ## Milestones
 
 - [x] M0: API inventory. Read the official NationStates API docs. Find unofficial and internal endpoints. Fill in the API inventory below with method, source, auth, rate limit, status, and last verified date.
-- [ ] M1: Project skeleton. Cargo project, module layout, format and lint config, release profile, fast CI checks on push. Record build and test commands in HANDOFF.md.
+- [x] M1: Project skeleton. Cargo project, module layout, format and lint config, release profile, fast CI checks on push. Record build and test commands in HANDOFF.md.
 - [ ] M2: Core client. HTTP layer, User-Agent, rate limiter, backoff, caching, typed errors, fixture-based tests.
 - [ ] M3: TUI shell. Terminal setup and restore, event loop, mouse, colors, navigation, config file, first-launch prompt for updates.
 - [ ] M4: Official endpoints. Implement by area. Split into items as needed and record the split.
@@ -117,18 +118,21 @@ Confirmed in M0 on 2026-12-31 from the official API documentation, with live smo
 
 ## Architecture
 
-To be defined in M1. Proposed starting layout, which the agent may revise and log:
+Defined in M1 (2026-12-31). The layout below matches the repository. Modules are empty stubs until their milestone.
 
-- `src/main.rs`: entry point, startup, shutdown.
-- `src/app/`: application state and event handling.
-- `src/ui/`: rendering and input.
-- `src/api/official/`: official endpoints.
-- `src/api/unofficial/`: unofficial endpoints.
-- `src/api/internal/`: internal endpoints.
-- `src/http/`: client, User-Agent, rate limiting, backoff, caching.
-- `src/config/`: config file load and save.
-- `src/update/`: update check, download, verification, swap.
-- `tests/fixtures/`: recorded responses for tests.
+- `src/main.rs`: entry point. M1 handles `--version` and `-V` only.
+- `src/app/`: application state and event handling (M3).
+- `src/ui/`: rendering and input (M3).
+- `src/api/official/`: official endpoints (M4).
+- `src/api/unofficial/`: unofficial endpoints (M5).
+- `src/api/internal/`: internal endpoints (M5).
+- `src/api/mod.rs`: declares the three API areas. Each area is its own module behind a clear boundary.
+- `src/http/`: client, User-Agent, rate limiting, backoff, caching (M2).
+- `src/config/`: config file load and save (M3).
+- `src/update/`: update check, download, verification, swap (M6).
+- `tests/fixtures/`: recorded responses for tests (M2 onward). Holds a `.gitkeep` until then.
+
+Build and test commands are in HANDOFF.md.
 
 ## Benchmarks
 
@@ -136,4 +140,6 @@ None yet. Record measurements with the method used.
 
 ## Binary size
 
-None yet. Record at each release.
+Record at each release. Method: `cargo build --release --locked`, then the byte size of `target/release/nstui`. The release profile strips symbols.
+
+- 2026-12-31, M1 skeleton (`--version` only), Linux x86_64, Rust 1.85.1 (Debian system toolchain): 330,160 bytes. Windows target not built in M1 because no Windows target is installed in the sandbox. The first Windows size is recorded in M7.

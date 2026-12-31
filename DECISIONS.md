@@ -121,3 +121,94 @@ Decision: Mark M0 complete with internal and login-gated rows explicitly marked 
 Alternatives considered: Leave M0 unchecked because some internal endpoints were not executed. Drop unverified endpoints from the inventory.
 Reason: M0 asks for an inventory with status and last verified date per endpoint. Recording observation status honestly satisfies that. Dropping rows would lose verified source information, and the unverified execution risk is carried into M5 where each module must reverify anyway.
 Outcome: M0 is checked off in MASTER.md. M1 is the next milestone. No other milestone was started.
+
+## 2026-12-31: Failed attempt: clone embedded the token in the git remote
+
+Decision: Record that the M1 session cloned with the token inside the HTTPS URL, which wrote the token into .git/config as the origin URL.
+Alternatives considered: Leave the URL as is because the remote was never committed. Delete and reclone without recording the mistake.
+Reason: .git/config is inside the repository directory and would be picked up by a careless archive or copy. The entry was found during the M1 session before any commit or push.
+Outcome: origin was reset to https://github.com/ianthella/nstui.git. A grep of .git/config confirmed no token remains. Later pushes pass the token through GIT_ASKPASS, read from the GITHUB_TOKEN environment variable, using a helper script in /tmp that holds no token and is deleted after use. The token file in /home/user/uploads was set to mode 600, because AGENTS.md forbids world-readable local config files. Later sessions must not clone or push with a token in the URL.
+
+## 2026-12-31: Failed attempt: rustfmt and clippy from the static dist tarballs
+
+Decision: Record that rustfmt and clippy cannot be run locally in this sandbox.
+Alternatives considered: Copy the 1.85.1 rustfmt and clippy tarballs from static.rust-lang.org into ~/.cargo/bin. Symlink the hash-named librustc_driver into place. Install the rustfmt and clippy packages with apt.
+Reason: The static tarballs were built against a different librustc_driver than the Debian system rustc (/usr/lib/x86_64-linux-gnu/librustc_driver-2ac4dc0e5fac42cf.so). Running rustfmt failed with "error while loading shared libraries", and after a symlink with the expected hash name it failed with an undefined symbol in libstd (_ZN3std2fs11OpenOptions5_open). apt-get is not usable because the user has no root access and /var/lib/apt/lists is not writable. Cargo's built-in fmt and clippy subcommands are not installed.
+Outcome: The broken binaries were removed from ~/.cargo/bin. cargo build, cargo test, and the release build run locally. cargo fmt --check and cargo clippy did not run locally. The M1 CI workflow runs both on push, and the first green CI run is the verification gate for format and lint. Code written in M1 was formatted by hand to rustfmt defaults with max width 100. HANDOFF.md records this as an open verification item.
+
+## 2026-12-31: Crate edition, MSRV, and toolchain pin
+
+Decision: Use edition 2021 and rust-version 1.85. Pin CI to Rust 1.85.1 through the dtolnay/rust-toolchain action.
+Alternatives considered: Edition 2024, which is stable in 1.85. Float on the stable channel in CI.
+Reason: Edition 2021 is mature and has no migration risk for a first skeleton. The MSRV matches the toolchain in the sandbox, so local builds and CI test the same compiler. A pinned toolchain keeps CI results reproducible. The pin is revised in M2 or M8 when the toolchain is updated.
+Outcome: Cargo.toml sets edition = "2021" and rust-version = "1.85". The CI workflow pins 1.85.1.
+
+## 2026-12-31: Lint configuration
+
+Decision: Set unsafe_code = "forbid" in the rust lint table. Set unwrap_used and expect_used to "deny" in the clippy lint table. CI runs clippy with --all-targets and -D warnings.
+Alternatives considered: Allow unwrap in tests through a cfg_attr. Set the lints only in CI flags and not in Cargo.toml.
+Reason: AGENTS.md forbids unwrap and expect outside tests and asks for warnings to be errors. Putting the rules in Cargo.toml makes them apply to every local build, not only to CI. Tests in this repository return values or use assert macros, so the deny rule applies to tests too and no exception is needed.
+Outcome: Cargo.toml has the [lints] tables. No unwrap or expect appears in the code. Clippy has not run locally (see the failed attempt above).
+
+## 2026-12-31: Release profile tuned for size
+
+Decision: Release profile sets opt-level = "s", lto = true, codegen-units = 1, panic = "abort", and strip = "symbols". Dev profile sets debug = "line-tables-only".
+Alternatives considered: opt-level = 3 for speed. panic = "unwind" so that drop guards run during a panic.
+Reason: AGENTS.md says binary size matters and the profile is tuned for size and speed. opt-level "s" is the size-leaning choice. Speed will be measured in M8 with recorded numbers, and the setting is changed only if the measurements require it. panic = "abort" fits the rule that normal flow does not panic, and it shrinks the binary. Its consequence is that unwinding does not run drop guards. Therefore the M3 terminal restore must use a panic hook, not a drop guard alone. Line-table debug info keeps dev builds fast and the target directory small.
+Outcome: The release build is 330,160 bytes for the M1 skeleton (MASTER.md, Binary size). The M3 entry records the panic hook requirement in HANDOFF.md.
+
+## 2026-12-31: No dependencies in M1
+
+Decision: Add no crate dependencies in M1.
+Alternatives considered: Add ratatui, crossterm, or a serialization crate now, so later milestones start with them in place.
+Reason: M1 is the skeleton. Adding crates now increases compile time and binary size without any code that uses them. The first dependency is added in the milestone that needs it, with its own entry.
+Outcome: Cargo.toml has an empty [dependencies] table. Cargo.lock lists only the nstui package.
+
+## 2026-12-31: TUI crates: ratatui with crossterm, added in M3
+
+Decision: Use ratatui for rendering and crossterm for terminal input, mode switching, and mouse events. Add both in M3, not M1, and pin their versions when they are added. Disable ratatui default features if they bring in crates that the app does not use, and record the choice then.
+Alternatives considered: A hand-written console layer on the Windows console API through windows-sys. termion, which is Unix-only and does not meet the Windows 10 target. cursive. tui-rs, which is the unmaintained predecessor of ratatui.
+Reason: Terminal handling is named in AGENTS.md as a large, risky problem where an established library is preferred. crossterm supports Windows, and it is the usual pairing with ratatui. The crates.io index on 2026-12-31 lists ratatui 0.30.2 as the current release. Writing the widget layer by hand would cost more than the dependency and carry more risk.
+Outcome: No code uses these crates yet. The M3 dependency entry records the exact versions and features, the binary size impact, and the reason for each crate.
+
+## 2026-12-31: Config file location and format
+
+Decision: The config file is %APPDATA%\nstui\config.txt. It is plain key=value text, one setting per line, with # comments. It is parsed by hand in src/config, with no crate.
+Alternatives considered: TOML through the toml crate. JSON through serde_json. Storing the file in the executable directory.
+Reason: The app has only a few settings, including the update preference. A hand-written line parser is small and easy to get right, and AGENTS.md prefers no crate for a small helper. A file in %APPDATA% is per user and not in the program directory, which matters because the update flow replaces the executable. TOML and JSON would add dependencies for a format that needs no nesting.
+Outcome: No config code exists yet. M3 implements the parser with unit tests. Passwords and PINs are not stored in the config file. Credential storage is decided in M2 and logged then.
+
+## 2026-12-31: CI workflow scope for M1
+
+Decision: The CI workflow runs on every push, on Linux only. It runs cargo fmt --all -- --check, cargo clippy --all-targets --locked -- -D warnings, and cargo test --locked. It caches with Swatinem/rust-cache. Actions are pinned to major tags.
+Alternatives considered: Run CI on pull requests only. Add a Windows job now. Pin every action to a full commit SHA.
+Reason: AGENTS.md asks for fast checks on every push on Linux. The Windows release build is limited to version tags and belongs to M7. Full SHA pinning is stronger supply chain practice, but it adds maintenance cost in M1. It is a candidate for the M8 hardening review.
+Outcome: .github/workflows/ci.yml is committed. The first push is the first real CI run. Its result is checked in the next session. Whether Actions is enabled on the repository is not confirmed by M1.
+
+## 2026-12-31: Commit Cargo.lock and ignore target
+
+Decision: Commit Cargo.lock because nstui is a binary. Add /target to .gitignore.
+Alternatives considered: Ignore Cargo.lock as a library crate would. Leave target untracked without an ignore rule.
+Reason: A binary's dependency versions should be reproducible, and CI uses --locked to enforce that. target is build output and can be large.
+Outcome: .gitignore has /target and .research*. Cargo.lock is committed.
+
+## 2026-12-31: Module layout and skeleton scope
+
+Decision: Create the module layout from MASTER.md as empty stubs with a doc comment each: app, ui, api (with official, unofficial, internal), http, config, and update. Add tests/fixtures/ with a .gitkeep. The only behavior in M1 is the --version and -V flags, which print "nstui <version>" and exit 0. An unknown argument prints a one-line error that names the argument and the next step, and exits 2.
+Alternatives considered: Add a typed error enum in M1. Add a placeholder TUI loop.
+Reason: The M1 goal is a building, testable skeleton. A typed error enum with no producers would be dead code and would fail the -D warnings gate. A TUI placeholder would be work for M3. --version gives CI one real test and gives the binary one observable behavior.
+Outcome: The binary builds and tests pass locally (1 unit test). Typed error enums are introduced in M2 with the first fallible code.
+
+## 2026-12-31: Architecture note on the sandbox build
+
+Decision: Record that cargo build --locked failed on an empty repository only because Cargo.lock did not exist yet. The first unlocked build creates it, and later locked builds pass.
+Alternatives considered: Commit Cargo.lock by hand. Drop --locked from CI.
+Reason: The failure is expected behavior. CI must keep --locked so that a missing or stale lock file fails the build.
+Outcome: Cargo.lock is generated by the first build and committed. CI uses --locked.
+
+## 2026-12-31: License left open
+
+Decision: Do not choose a license in M1.
+Alternatives considered: Pick MIT or Apache-2.0 as the default for the skeleton.
+Reason: The license controls how others may use the code. It is the user's decision, and MASTER.md lists it as not chosen. AGENTS.md says to ask the user about decided items, and this item is not decided.
+Outcome: No LICENSE file exists. HANDOFF.md asks the user to choose.

@@ -1,2 +1,5 @@
+# Build output.
+/target
+
 # Raw research captures. Distill findings into MASTER.md and DECISIONS.md instead.
 .research*
