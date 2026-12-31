@@ -3,3 +3,5 @@
 pub mod internal;
 pub mod official;
 pub mod unofficial;
+
+pub use official::query::{shard_url, RegionName, Scope, ShardList};

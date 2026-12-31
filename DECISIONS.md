@@ -443,3 +443,78 @@ Decision: Record that the M3 code push used the GIT_ASKPASS helper reading GITHU
 Alternatives considered: Put the token in the push URL (rejected, see the clone entries). Skip checking CI because the format and lint gate passed locally.
 Reason: The helper is the sanctioned way to push without a credential in the URL or remote config, and HANDOFF.md requires checking the CI result after every push. The sandbox build is slow on JuiceFS, so the CI run on a Linux runner is also an independent timing data point.
 Outcome: The push succeeded (`713558e..43a1e86`) on the first attempt and the helper was deleted. CI run 53012011463 on the M3 code commit 43a1e86 passed every step: format check, clippy with `-D warnings`, and tests on the pinned Rust 1.85.1 toolchain. HANDOFF.md records this run.
+
+## 2026-12-31: Failed attempt: clone embedded the token in the git remote, third time
+
+Decision: Record that this session repeated the clone mistake: the first clone command put the token inside the HTTPS URL, which git wrote into .git/config as the origin URL.
+Alternatives considered: Leave the URL because the clone was local to the sandbox. Delete and reclone silently.
+Reason: The rule in HANDOFF.md and the earlier entries applies every session. The sandbox snapshot includes /home/user, so .git/config would have persisted the token.
+Outcome: A grep of .git/config found the token. origin was reset to https://github.com/ianthella/nstui.git at once, and a second grep confirmed zero matches. The token was not printed (output was redacted) and not committed. Later pushes use a GIT_ASKPASS helper that reads GITHUB_TOKEN from the environment. The helper is deleted after use. Do not put the token in any URL, including the clone command.
+
+## 2026-12-31: Failed attempt: placeholder nation in a live User-Agent
+
+Decision: Record that the M4.1 live `a=version` recheck sent a User-Agent with a made-up nation segment (`nation: ianthella-test`). No nation was configured for this session, so the value was not a real nation.
+Alternatives considered: Send the UA with no nation segment, which the M2 format allows. Use the testlandia nation from the fixtures.
+Reason: The User-Agent identifies the using nation to the NationStates team. A made-up name is misleading in server logs, and it should not have been used. The version check does not depend on the nation segment.
+Outcome: The response was still valid (version 13, headers as expected). No further live call used a placeholder. Later sessions must send the UA without a nation segment until the user configures a real nation, or use the configured nation. This was a slip, not a design choice.
+
+## 2026-12-31: Failed attempt: long build with output piped through tail
+
+Decision: Record that a background `cargo build --locked --tests` piped through `tail -n 40` produced no visible output for about 25 minutes. The process was stopped and rebuilt with output written to a log file.
+Alternatives considered: Keep waiting on the same process. Kill the sandbox build and start over without cache.
+Reason: `tail` only prints when its input closes, so progress was invisible. A log file lets a later session see compile progress and a final EXIT line. Cargo keeps finished crates in target/, so stopping lost little work.
+Outcome: The rebuild with `> log 2>&1; echo EXIT=$?` finished in 12 min 45 s for the test profile on the Debian Rust 1.85.1 toolchain. Use the log-file form for every long build.
+
+## 2026-12-31: M4 split into items
+
+Decision: Split M4 (official endpoints) into ten items in MASTER.md: M4.1 public reads foundation, M4.2 worker plumbing, M4.3 public region and world shards, M4.4 public WA shards, M4.5 public Trading Cards shards, M4.6 credential secure-store decision and private nation shards, M4.7 private commands, M4.8 SSE, M4.9 Verification API, and M4.10 daily dumps. This session completes M4.1 only.
+Alternatives considered: Implement all of M4 in one session. Split by API area (nation, region, world, WA, cards) with no gating items. Start with the authenticated shards.
+Reason: AGENTS.md allows a split only when a milestone is too large for one session. M4 covers about 15 API areas, a secure-store decision, a worker thread, and SSE, and this sandbox takes 13 to 20 minutes per cold build. The public read foundation has no credential or Script Rules risk, so it is the safest first item. The secure-store decision is a named gate (M4.6) because HANDOFF.md requires it before any authenticated call ships.
+Outcome: MASTER.md lists M4 with the ten items, M4.1 checked. M4 stays unchecked. M5 was not started.
+
+## 2026-12-31: M4.1 hand-written XML reader, no parser crate
+
+Decision: Read the flat API responses with a small hand-written reader in `src/api/official/xml.rs`. It finds the root element name, the text of a named element with no attributes, and decodes the five predefined entities. It does not handle nesting, CDATA, or namespaces.
+Alternatives considered: quick-xml. roxmltree. A full serde XML stack.
+Reason: The shapes that M4.1 needs are flat top-level elements that are recorded in fixtures. AGENTS.md says to write a small helper when it is easy to write correctly and to avoid a crate for one small helper. A parser crate would add binary size, which AGENTS.md treats as important. A later item that needs real nesting (for example WA or cards) must revisit this decision and may add a crate with its own entry.
+Outcome: No new dependency in M4.1. Cargo.toml and Cargo.lock are unchanged. Unit tests cover the root name, missing tags, and entity decoding. Responses that do not match the expected shape return a typed ParseError instead of guessing.
+
+## 2026-12-31: M4.1 shard queries, scopes, and encoding
+
+Decision: Build official read URLs from typed values: `Scope` (Nation, Region, World), `ShardList` (non-empty, names limited to lowercase ASCII letters, digits, and underscores, at most 32 bytes each), and `RegionName` (normalized like NationName). Scope values are percent-encoded outside the unreserved set. `ShardList` does not check names against the official shard list.
+Alternatives considered: Pass strings through as-is. Check shard names against a fixed list.
+Reason: Typed scopes stop a region name from being used where a nation is expected. Percent-encoding stops a name containing `&` or `=` from adding a parameter. A fixed shard list would go stale, and the official docs are the authority; the server answers unknown shards with an error, which the caller handles.
+Outcome: Unit tests cover normalization, rejected characters, empty and bad shard lists, and the exact URLs for nation, region, and world requests. RegionName rejects `&`, `=`, `+`, and `%`, so region names that contain them fail with a clear error.
+
+## 2026-12-31: M4.1 nation summary identity and region name types
+
+Decision: `NationSummary` derives the nation id from the NAME element, normalized through the existing NationName. The `id` attribute on the NATION element is not read. The region is a RegionName. RegionName duplicates the NationName normalization rules with its own error text (region in the message).
+Alternatives considered: Read the id attribute. Reuse NationName for regions and accept "nation name" in region error messages. Move the shared normalization into one helper.
+Reason: The NAME element is always present in the shard response, and the id is derived the same way everywhere else in the client, so the two cannot disagree. Separate messages say what failed. The duplicated normalization is about 30 lines, which is less than the cost of an abstraction for two types.
+Outcome: Fixture test `nation_fixture_parses_name_and_region` passes against the recorded Testlandia fixture. Error responses such as "Unknown nation." are rejected as WrongRoot.
+
+## 2026-12-31: M4.1 version recheck and pin
+
+Decision: Keep ApiVersion::CURRENT at 13, confirmed by a live `a=version` call on 2026-12-31 that returned 13.
+Alternatives considered: Bump the pin without a recheck. Drop the pin.
+Reason: The live value matches the pin and the official docs say only the two most recent versions are supported. The pin is recorded in MASTER.md with the date.
+Outcome: No change to the client pin. The parser `parse_version_body` returns a typed ParseError for non-numeric bodies and values outside 1 to 999.
+
+## 2026-12-31: Rustup toolchain for local format and lint
+
+Decision: Install a minimal rustup Rust 1.85.1 toolchain with rustfmt and clippy into /home/user/.rustup-nstui and /home/user/.cargo-nstui (outside the repository), as M2 and M3 did, and run format and lint with it. The toolchain directories are removed at the end of this session.
+Alternatives considered: Copy the static rustfmt and clippy tarballs (failed in M1). Rely on CI alone.
+Reason: The rustup toolchain is self-consistent. Its rustfmt and clippy versions match the CI pin of 1.85.1.
+Outcome: `cargo fmt --all -- --check` and `cargo clippy --all-targets --locked -- -D warnings` pass on this tree. The first fmt check failed on formatting of the new files only (import order, line wrapping). `cargo fmt --all` fixed them, and the check then passed. The clippy run compiled all dependencies again under the new toolchain (19 min 28 s) and exited 0.
+
+## 2026-12-31: M4.1 verification
+
+Decision: Verify M4.1 with the full local gate and record it.
+Outcome: Format check passes. Clippy with warnings as errors passes (exit 0). `cargo test --locked` passes on Rust 1.85.1: 72 unit tests, 1 binary test, 11 http_client tests (1 ignored live test), 5 official_endpoints tests, 2 tui_shell tests, 0 doc tests. The live ignored test was not run, because no test nation was configured and the M4.1 code makes no new live call. The release build and binary size were not measured, because M4.1 is not a release. The size check remains in M7 and M8.
+
+## 2026-12-31: Push method for this session
+
+Decision: Push with a GIT_ASKPASS helper that prints GITHUB_TOKEN for the username and password prompts. The helper lives in /tmp, is syntax-checked with `sh -n`, is deleted after the push, and the remote URL is checked for a token afterwards.
+Alternatives considered: A credential in the remote URL (rejected, see the clone entries). A git credential store file (writes the secret to disk).
+Reason: The helper keeps the token out of .git/config and out of the repository. The token is read from the environment only.
+Outcome: Recorded in HANDOFF.md with the CI result after the push.

@@ -1,1 +1,21 @@
-//! Official documented NationStates API endpoints. Implemented by area in M4.
+//! Official documented NationStates API endpoints.
+//!
+//! M4 is split into items (see MASTER.md). Item 1 covers public, unauthenticated
+//! reads only:
+//!
+//! - `query`: validated scopes and shard lists, and the api.cgi URLs built from them
+//! - `version`: parsing of `a=version`
+//! - `nation`: parsing of the public nation shard summary (NAME and REGION)
+//! - `xml`: a small reader for flat top-level elements in API responses
+//! - `error`: typed parse errors
+//!
+//! Source for the endpoint shapes: official API documentation, read 2026-12-31.
+//! Last verified live on 2026-12-31: `a=version` returned 13. The nation shard
+//! parsing is verified against the recorded fixture `tests/fixtures/nation_testlandia.txt`.
+//! Private shards and commands (X-Pin, X-Password, X-Autologin) are not in this module yet.
+
+pub mod error;
+pub mod nation;
+pub mod query;
+pub mod version;
+pub mod xml;
