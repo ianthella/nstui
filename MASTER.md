@@ -39,16 +39,16 @@ These were decided by the user. Do not reopen them without asking.
 ## Open
 
 - License: not chosen. Left open in M1 because the license is a legal choice for the user. Asked in HANDOFF.md.
-- TUI crates: decided by agent in M1 (ratatui with crossterm, added in M3). See DECISIONS.md, 2026-12-31 entries.
-- Config file location and format: decided by agent in M1 (plain key=value file under %APPDATA%\nstui, parsed by hand, no passwords stored). See DECISIONS.md.
-- Credential storage for X-Pin and autologin: decided in M2 (in memory only, never in the config file). Any persistence needs a secure store decision in M3 or M4 before an authenticated call ships. See DECISIONS.md, 2026-12-31, M2 credential storage.
+- TUI crates: decided by agent in M1, added in M3. ratatui 0.29.0 (default features off, crossterm feature only) and crossterm 0.28.1 (default features off, events and windows features). ratatui 0.30.x needs Rust 1.86 or 1.88 and does not build on the Rust 1.85.1 pin. `instability` is pinned at 0.3.10 in Cargo.lock for the same reason. See DECISIONS.md, 2026-12-31, M3 TUI crates and instability entries.
+- Config file location and format: decided by agent in M1, implemented in M3. Plain key=value file at %APPDATA%\nstui\config.txt on Windows, parsed by hand, no passwords stored (secret keys are rejected). Non-Windows fallback for development and CI: $XDG_CONFIG_HOME/nstui/config.txt, or $HOME/.config/nstui/config.txt. See DECISIONS.md, 2026-12-31, M3 config entries.
+- Credential storage for X-Pin and autologin: decided in M2 and confirmed in M3 (in memory only, never in the config file). M3 ships no persistence and no authenticated call. Any persistence needs a secure store decision in M4 before an authenticated call ships (candidate: Windows Credential Manager through an established crate). See DECISIONS.md, 2026-12-31, M2 credential storage and M3 credential storage entries.
 
 ## Milestones
 
 - [x] M0: API inventory. Read the official NationStates API docs. Find unofficial and internal endpoints. Fill in the API inventory below with method, source, auth, rate limit, status, and last verified date.
 - [x] M1: Project skeleton. Cargo project, module layout, format and lint config, release profile, fast CI checks on push. Record build and test commands in HANDOFF.md.
 - [x] M2: Core client. HTTP layer, User-Agent, rate limiter, backoff, caching, typed errors, fixture-based tests.
-- [ ] M3: TUI shell. Terminal setup and restore, event loop, mouse, colors, navigation, config file, first-launch prompt for updates.
+- [x] M3: TUI shell. Terminal setup and restore, event loop, mouse, colors, navigation, config file, first-launch prompt for updates.
 - [ ] M4: Official endpoints. Implement by area. Split into items as needed and record the split.
 - [ ] M5: Unofficial and internal endpoints. Each in its own module with source note and last verified date.
 - [ ] M6: Update feature. Check on launch, SHA256 verification, swap flow, `.old` cleanup.
@@ -121,17 +121,17 @@ Confirmed in M0 on 2026-12-31 from the official API documentation, with live smo
 
 ## Architecture
 
-Defined in M1 (2026-12-31). The layout below matches the repository. Modules are empty stubs until their milestone.
+Defined in M1 (2026-12-31), updated in M3. The layout below matches the repository. Modules are empty stubs until their milestone (api areas in M4 and M5, update in M6).
 
-- `src/main.rs`: entry point. Handles `--version` and `-V` only (unchanged in M2). `src/lib.rs` exposes the library modules.
-- `src/app/`: application state and event handling (M3).
-- `src/ui/`: rendering and input (M3).
+- `src/main.rs`: entry point. No arguments starts the TUI shell (M3). `--version` and `-V` print the version. Any other argument exits 2. Without a terminal on stdin or stdout it prints a one-line error and exits 2. `src/lib.rs` exposes the library modules.
+- `src/app/`: application state and event handling (M3). Pure state transitions: screens, navigation, the first-launch prompt, footer status, and wait state with a cooperative cancellation flag. Actions in, effects (quit, save config) out. No terminal code, no I/O.
+- `src/ui/`: rendering and input (M3). `terminal` submodule owns setup and restore (raw mode, alternate screen, mouse capture, panic hook plus drop guard, because the release profile uses panic = "abort"). The event loop polls input with a 100 ms timeout and never blocks on work; from M4, requests run on worker threads that receive the cancellation flag and report completion to the loop. Colors: cyan accent header and status, dark gray muted hints and borders, white on dark gray for the selected nav row, yellow for a wait, red bold for an error status.
 - `src/api/official/`: official endpoints (M4).
 - `src/api/unofficial/`: unofficial endpoints (M5).
 - `src/api/internal/`: internal endpoints (M5).
 - `src/api/mod.rs`: declares the three API areas. Each area is its own module behind a clear boundary.
 - `src/http/`: core client (M2). Submodules: `client` (execute loop, version pinning), `transport` (trait plus ureq over rustls), `user_agent`, `auth` (nation name and in-memory credentials), `rate_limit` (header-driven limiter), `backoff` (retry delays with jitter), `cache` (bounded in-memory GET cache with conditional revalidation), `request`, `response`, `error`, `http_date`.
-- `src/config/`: config file load and save (M3).
+- `src/config/`: config file load and save (M3). Plain key=value format, hand-written parser, typed errors with line numbers, atomic save through a temporary file. A missing file loads as defaults (which triggers the first-launch prompt). Secret keys are rejected.
 - `src/update/`: update check, download, verification, swap (M6).
 - `tests/fixtures/`: recorded responses for tests (M2 onward). M2 recorded `version.txt`, `useragent.txt`, `world_numnations.txt`, and `nation_testlandia.txt` from the live API on 2026-12-31, keeping only the status line, content type, and rate limit headers.
 
@@ -147,3 +147,4 @@ Record at each release. Method: `cargo build --release --locked`, then the byte 
 
 - 2026-12-31, M1 skeleton (`--version` only), Linux x86_64, Rust 1.85.1 (Debian system toolchain): 330,160 bytes. Windows target not built in M1 because no Windows target is installed in the sandbox. The first Windows size is recorded in M7.
 - 2026-12-31, M2 (Linux x86_64, Rust 1.85.1 rustup toolchain): `target/release/nstui` is 321,944 bytes. The binary still handles only `--version`, so the HTTP code is not linked into it yet and this number does not show the HTTP dependency cost. A temporary probe binary that called the client measured 1,743,304 bytes (built from an example file, measured, then removed before commit). The first linked application size, and the Windows size, are recorded in M7. A full `cargo update` is not safe on the Rust 1.85 pin: `idna_adapter` is held at 1.2.0 in Cargo.lock (see DECISIONS.md).
+- 2026-12-31, M3 (Linux x86_64, Rust 1.85.1 rustup toolchain): `target/release/nstui` is 621,104 bytes. This is the first linked application size with the TUI shell (ratatui and crossterm linked, `--version` still works), measured with `cargo build --release --locked` in 8m 31s in the sandbox. The HTTP client code is still not linked into the binary, because no endpoint calls it yet; M4 wires it in and the size will rise toward the M2 probe figure. The first full size including HTTP, and the Windows size, are recorded in M7. `instability` is additionally held at 0.3.10 in Cargo.lock (see DECISIONS.md, M3).

@@ -338,3 +338,101 @@ Decision: Record that the first push attempt in this session failed locally beca
 Alternatives considered: Retry the same helper. Put the token in the push URL (rejected, see the clone entries above).
 Reason: The helper is the sanctioned way to push without a credential in the URL or remote config, so it was fixed rather than bypassed. The rewritten helper matches the username prompt with a bracket pattern and no spaces, and was checked with `sh -n` before use.
 Outcome: The push then succeeded (`7333389..5e0540b`) and the helper was deleted. CI run 53000305666 on the M2 code commit 5e0540b passed every step: format check, clippy with `-D warnings`, and tests on the pinned Rust 1.85.1 toolchain. HANDOFF.md records this run.
+
+## 2026-12-31: M3 precondition checks before any code
+
+Decision: Before changing code, confirm the latest CI run is green. Do not recheck the live API version in M3, because the shell makes no API calls; the version recheck stays a pre-M4 step as MASTER.md requires.
+Alternatives considered: Start M3 from the HANDOFF.md values without rechecking CI. Recheck the API version and User-Agent live anyway.
+Reason: HANDOFF.md (M2) requires checking the CI result after every push, and the M2 session verified the format and lint gate locally, so a green CI run is the precondition that can be checked cheaply. A live recheck in M3 would test nothing the shell uses, and the version value is consumed by M4 endpoint work.
+Outcome: CI run 53000480268 on commit 713558e (the M2 handoff commit) completed with success on 2026-12-31. M3 then started from a verified tree at 713558e with a clean working tree.
+
+## 2026-12-31: Failed attempt: clone embedded the token in the git remote, again
+
+Decision: Record that this session repeated the M1 and M2 clone mistake: the initial clone put the token inside the HTTPS URL, writing it into .git/config as the origin URL.
+Alternatives considered: Leave the URL as is because the remote was never committed. Delete and reclone without recording the mistake.
+Reason: HANDOFF.md explicitly warns against this, and AGENTS.md requires every failed attempt to be logged so later sessions can skip the same dead end. .git/config is inside the repository directory and would be picked up by a careless archive or copy.
+Outcome: origin was reset to https://github.com/ianthella/nstui.git immediately after the clone, and a grep of .git/config confirmed no token remains. The token was never printed, committed, or used for anything except GitHub API reads and git transport. Later pushes use a GIT_ASKPASS helper that reads GITHUB_TOKEN from the environment, deleted after use. The upload file permissions were tightened to mode 600. Later sessions: clone public repositories without a token where possible, or clear the remote URL right after cloning and verify with a grep.
+
+## 2026-12-31: Failed attempts: slow local builds on the sandbox filesystem
+
+Decision: Record three related build failures in this session and the workarounds, so later sessions do not rediscover them.
+Alternatives considered: Keep retrying the same commands unchanged. Move the target directory to /tmp (tmpfs) for every build.
+Reason: /home/user is a JuiceFS FUSE mount. Linking test binaries spent minutes in disk sleep with almost no CPU time (the linker read about 1 GB through FUSE), and two `cargo test` runs hit the command timeout: the first at the untouched M2 tree, where the process was stopped after CI had already verified that tree, and a later one whose test output was lost when the timed-out shell closed, even though the test processes finished linking in the background. Treating a timeout as a test failure would be wrong, and losing the output wastes the run.
+Outcome: Interim verification ran the already linked test binaries directly (library tests and the new tui_shell integration tests passed that way). Final verification runs as a managed background process whose output is retained, with polling instead of a blocking call that can time out. A /tmp target directory was not used for the recorded runs, because it would rebuild every dependency from the registry on JuiceFS and would not match the HANDOFF.md commands. The rustfmt and clippy gate ran locally from the full rustup Rust 1.85.1 toolchain installed outside the repository, as in M2.
+
+## 2026-12-31: TUI crates added in M3: ratatui 0.29.0 and crossterm 0.28.1
+
+Decision: Add ratatui 0.29.0 with default features off and only the `crossterm` feature on, plus crossterm 0.28.1 with default features off and only the `events` and `windows` features on. The crossterm version matches the one ratatui 0.29 depends on, so one crossterm build serves both.
+Alternatives considered: ratatui 0.30.x, the current release line. ratatui 0.30.0-beta.0. A hand-written Windows console layer through windows-sys, already rejected in M1. termion, already rejected in M1 as Unix only.
+Reason: The crates.io sparse index checked on 2026-12-31 shows ratatui 0.30.0 and 0.30.0-beta.1 require Rust 1.86, and 0.30.1 and 0.30.2 require Rust 1.88, while this project pins Rust 1.85.1 in CI and MSRV 1.85 in Cargo.toml. ratatui 0.30.0-beta.0 declares Rust 1.85.0 but is a prerelease with a split crate layout (ratatui-core, ratatui-crossterm, ratatui-widgets) that this session could not verify against a stable release. ratatui 0.29.0 declares Rust 1.74 and is the last stable line that builds on the pin. Terminal handling is named in AGENTS.md as a large, risky problem where an established library is preferred, and crossterm supports the Windows 10 target. Default features stay off where possible: ratatui's calendar widget (the `all-widgets` feature, and its `time` dependency) is not used, and crossterm's bracketed paste and event-stream (futures) code is not used. Note that ratatui enables crossterm's default features through its own dependency, so feature unification may still compile them; the direct dependency records the features this crate intends to use.
+Outcome: Cargo.toml gains the two dependencies above. Cargo.lock records the resolved tree. The version choice is revisited only with a deliberate toolchain decision, as with the M2 transitive pins.
+
+## 2026-12-31: Failed attempt: newest instability and darling crates do not build on Rust 1.85
+
+Decision: Record that the first build after adding ratatui failed during version selection: instability 0.3.14 and darling 0.24.1 (with darling_core and darling_macro) require Rust 1.88, while the project pins Rust 1.85.1.
+Alternatives considered: Raise the toolchain pin to a newer Rust. Switch TUI crates to avoid the instability subtree. Pin the transitive version in Cargo.lock to the last Rust 1.85 compatible release.
+Reason: Raising the pin is a separate decision for M8, as decided for the same failure shape in M2. instability is a build-time proc-macro helper of ratatui, and instability 0.3.10 is the last release whose declared rust-version is below 1.85 (1.64), accepting darling 0.20.x. Pinning in the committed lock file is reproducible because every build uses --locked.
+Outcome: `cargo update -p instability --precise 0.3.10` set instability 0.3.10 and darling, darling_core, and darling_macro 0.20.11 in Cargo.lock. Builds, tests, clippy, and the release build then passed on Rust 1.85.1. A blind `cargo update` must not be run on the 1.85 pin: it will re-select instability 0.3.11 or newer and the icu versions named in the M2 entry. HANDOFF.md carries this warning.
+
+## 2026-12-31: Failed attempts: compile and lint findings while writing M3
+
+Decision: Record the compile, test, and lint failures hit while writing M3, and their fixes.
+Alternatives considered: Leave the failures unrecorded because each fix was small.
+Reason: AGENTS.md requires every failed attempt to be logged with its reason, so later sessions can skip the same dead ends.
+Outcome: The failures and fixes were: matching on `app.config().nation` moved the NationName out of a shared reference (fixed by matching on a reference). Three test matches used `Ok(())` where `Terminal::draw` returns a CompletedFrame (fixed to `Ok(_)`). Clippy with warnings as errors flagged a needless `return` and an unnecessary lazy `ok_or_else` closure in the config path function (fixed to `ok_or` and a final expression). After these fixes, `cargo fmt --all -- --check` and `cargo clippy --all-targets --locked -- -D warnings` pass locally.
+
+## 2026-12-31: Config file implemented as decided in M1
+
+Decision: Implement the M1 config decision in `src/config`: file `%APPDATA%\nstui\config.txt` on Windows, plain `key=value` lines parsed by hand. On non-Windows systems (development and CI only) the path is `$XDG_CONFIG_HOME/nstui/config.txt`, or `$HOME/.config/nstui/config.txt` when XDG_CONFIG_HOME is unset or empty. Keys are case-insensitive; `updates_enabled` accepts true, false, yes, no, on, off, 1, and 0; `nation` is validated and normalized through the M2 NationName type. Unknown keys are ignored. A repeated known key overrides the earlier value. Line numbers are reported in errors. Saving creates the parent directory, writes a temporary file in the same directory (mode 600 on Unix), and renames it over the target.
+Alternatives considered: TOML or JSON through a crate, rejected in M1 and not reopened. Storing the file beside the executable, rejected in M1 because the update flow replaces the executable. Rejecting unknown keys, which would break forward compatibility when a newer build writes a key an older build reads.
+Reason: The M1 decision already weighed these options. The non-Windows fallback exists only so the same code builds and tests on the Linux CI runner and in development sandboxes; the Windows location is the shipped behavior. The temporary-file rename prevents a half written config after a crash or power loss.
+Outcome: `Config::parse`, `Config::to_file_text`, `Config::load_from`, and `Config::save_to` implement the format with unit tests for parsing, secret rejection, round trips through a real file, and path resolution. A missing file loads as defaults, which is how the first-launch prompt is detected.
+
+## 2026-12-31: Config file rejects secret keys
+
+Decision: The config parser rejects any key naming a secret (`password`, `x-password`, `pin`, `x-pin`, `autologin`, `x-autologin`, case-insensitive) with an error that says secrets are never stored in this file and tells the user to remove the line. Loading such a file fails in main with that message and exit code 1, before the TUI starts.
+Alternatives considered: Silently ignore secret keys. Store the X-Pin in the config file between launches. Store the password or autologin code in the config file.
+Reason: Silently ignoring a secret key would let a user believe a credential was saved when it was not, and saving it would put a plaintext secret in a plain text file, against the M2 in-memory-only decision and the AGENTS.md rule against secrets in the repository and world-readable locals. Failing loudly with a fix-up instruction is the safe behavior.
+Outcome: The parser errors are covered by unit tests. No code path in M3 writes a secret to disk.
+
+## 2026-12-31: Navigation model and screens for the shell
+
+Decision: The shell has six navigable screens (Home, Nation, Region, World, WA, Settings), a transient first-launch prompt screen, and a Help screen that remembers where it was opened from. Tab, BackTab, arrow keys, number keys 1 to 6, mouse clicks on the Screens list, and the mouse wheel move between screens. Below 56 columns wide, the Screens list is hidden and the main pane takes the full width; keyboard navigation still works. Screen bodies show only what the shell knows (configured nation, update preference, placeholder text naming M4), because endpoint content is M4 work.
+Alternatives considered: Nested screens per API area now. A status-bar-only menu with no nav list. Always showing the nav list and letting narrow terminals wrap it.
+Reason: A flat six-screen shell is the smallest navigation model that exercises cycling, direct selection, mouse hit testing, and a help overlay, without inventing endpoint screens M4 would replace. Hiding the list on narrow terminals keeps the main pane usable; the footer hint still names the keys.
+Outcome: `App` handles these actions as pure state transitions returning an `Effect`, and the UI layer translates crossterm key and mouse events into actions. Draw tests render frames to a ratatui TestBackend and assert the prompt, header, nav list, and footer text, and that a mouse click on a drawn nav row selects that screen.
+
+## 2026-12-31: First-launch update prompt semantics
+
+Decision: On startup, if `updates_enabled` is unset in the config, the app opens on the prompt screen. Pressing `y` enables updates and `n` disables them; either answer is saved immediately through the SaveConfig effect and moves to Home. Esc defers: nothing is saved, the screen moves to Home, and the prompt returns on the next launch. In Settings, `y` and `n` change the same preference later, also saved immediately. A failed save is reported in the footer as an error and does not abort the session; the in-memory answer still counts for that session, and the next launch asks again because the file was not updated.
+Alternatives considered: Ask the question as a pre-TUI console prompt before the alternate screen starts. Default Esc to off and save that answer. Only ever ask once, even if saving failed.
+Reason: A prompt inside the TUI keeps one input path and one restore path (raw mode and the alternate screen are already owned by the same guard either way), and the answer is visible next to the Settings screen that later changes it. Saving an unpressed Esc as off would turn "decide later" into a silent decision. Re-asking after a failed save is the honest consequence of the file not holding the answer.
+Outcome: Updates remain off by default until answered, per AGENTS.md. The prompt only saves the preference in M3; update checks themselves ship in M6, and the prompt and Settings text say so.
+
+## 2026-12-31: Event loop waits: poll with timeout, workers off the loop thread
+
+Decision: The M3 event loop polls crossterm with a 100 ms timeout, redraws each pass, and never calls the synchronous M2 client on the loop thread. `App::begin_wait(label)` records a wait and returns a shared `Arc<AtomicBool>` cancellation flag for the worker. Esc during a wait sets the flag and shows "Cancelling." in the footer; the wait stays visible until the worker reports completion and the loop calls `App::finish_wait`. Cancellation is cooperative: a worker must check the flag between attempts, because the M2 client sleeps inside `Client::execute` and cannot be interrupted mid-sleep. No worker and no network call exist in M3, because the shell has no endpoints yet; the plumbing and the rule are what M3 delivers.
+Alternatives considered: Run `Client::execute` on the loop thread behind a "Waiting" label. Add an async runtime and rewrite the client. Poll with a long timeout and accept input lag during waits.
+Reason: HANDOFF.md (M2) requires deciding how synchronous waits are presented without blocking input. A blocking call on the loop thread freezes the screen and makes Esc, resize, and quit unresponsive for the whole rate-limit or backoff sleep, which can be a minute or more. An async rewrite would replace the finished M2 transport for a presentation problem, against the minimal dependency rule. The 100 ms poll keeps input latency imperceptible at negligible cost, and the flag gives M4 workers a defined cancellation point.
+Outcome: `src/app` owns WaitState and the begin, cancel, and finish transitions, with unit tests. `src/ui::run` documents the rule at the loop. M4 must run requests on a worker thread, pass the flag, and report completion to the loop; a cancellable sleep inside the client, if wanted, is M4 or M8 work recorded there.
+
+## 2026-12-31: Terminal restore uses a panic hook plus a drop guard
+
+Decision: Terminal setup and restore live in `src/ui/terminal.rs`. `TerminalGuard::install` enables raw mode, enters the alternate screen, enables mouse capture, hides the cursor, and installs a panic hook that restores the terminal and then calls the previous hook. If any setup step fails, the partial setup is rolled back before the error returns. Restore leaves the alternate screen, disables mouse capture, shows the cursor, and disables raw mode, attempting every step even if one fails. The guard also restores on drop, and restore is idempotent.
+Alternatives considered: A drop guard alone. Restoring only in the panic hook. Crossterm's own examples that restore in main after the loop.
+Reason: The release profile sets panic = "abort" (M1), so unwinding does not run drop guards on a release panic; the panic hook still runs before the abort. The drop guard covers normal and unwinding exits, including early returns from the loop on error. HANDOFF.md (M2) already recorded this requirement for M3.
+Outcome: A unit test covers the restore sequence reporting its first failure on a failing writer (raw mode calls in tests may fail without a terminal; the sequence still attempts every step). No code path in the app uses unwrap or expect outside tests.
+
+## 2026-12-31: M3 credential storage: still memory only, persistence gated to M4
+
+Decision: M3 adds no credential persistence. The config file rejects secret keys, the M2 AuthSession types stay in memory only, and no login UI or authenticated call ships in the shell. Before any authenticated call ships in M4, a secure-store decision is required (candidate: the Windows Credential Manager through an established crate), recorded in MASTER.md Open.
+Alternatives considered: Add a keyring crate in M3 and store the X-Pin or autologin code. Store credentials in the plain config file. Decide nothing and leave the question open as M2 left it.
+Reason: HANDOFF.md (M2) required this decision in M3 or M4 before an authenticated call ships, and the user instruction for this session requires deciding what MASTER.md leaves open. M3 has no authenticated flow to store for, so adding a keyring crate now would be an unused dependency against AGENTS.md. The config file is plain text by decision, so it can never hold a secret safely. Naming the gate and the candidate now keeps M4 from shipping an authenticated call against plaintext storage by accident.
+Outcome: MASTER.md Open records the M4 gate. The license remains open for the same reason as in M1 and M2: it is the user's legal choice, and this session does not choose one.
+
+## 2026-12-31: M3 completion criteria, no milestone split
+
+Decision: Complete M3 as scoped (terminal setup and restore, event loop, mouse, colors, navigation, config file, first-launch prompt) in this session, without splitting it into smaller MASTER.md items. Defer only the named items that belong to later milestones: endpoint screens and any worker threads (M4), update checks (M6, the prompt only saves the preference in M3), disk caching (the config directory is now decided, but a cache key derivation still belongs with M4 endpoint work), and SSE streaming (M4).
+Alternatives considered: Split M3 so the config file lands first and the TUI second. Wire a live version check into the Home screen to prove the client link. Choose a default license to close the MASTER.md Open item.
+Reason: AGENTS.md allows a split only when a milestone is too large for one session, and every M3 item was completable and testable here without a terminal, using ratatui's TestBackend and pure app actions. A live call in the shell would put network behavior on the loop thread question M4 owns, and CI must never call the live API. The license is reserved to the user (see the M1 entry).
+Outcome: M3 is checked off in MASTER.md. M4 is the next milestone and was not started.
