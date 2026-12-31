@@ -42,6 +42,9 @@ pub enum HttpError {
         /// Start of the response body, for diagnosis.
         body_excerpt: String,
     },
+    /// The caller cancelled the request with a `CancellationToken`. Any
+    /// response already received is discarded and no retry is attempted.
+    Cancelled,
 }
 
 impl HttpError {
@@ -130,6 +133,9 @@ impl fmt::Display for HttpError {
                 }
                 None => write!(f, " Wait before the next request."),
             }),
+            HttpError::Cancelled => {
+                write!(f, "request cancelled. No result was used.")
+            }
         }
     }
 }

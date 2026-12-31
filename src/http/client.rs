@@ -17,7 +17,13 @@ use super::request::{Method, Request};
 use super::response::Response;
 use super::transport::{Transport, UreqTransport};
 use super::user_agent::UserAgent;
+use crate::worker::CancellationToken;
 use std::time::{Duration, Instant, SystemTime};
+
+/// Longest single sleep while a cancellation token is set. A backoff or
+/// rate limit wait is served in slices of this length, so a cancellation
+/// request is noticed within this delay instead of after the whole wait.
+const CANCEL_SLEEP_SLICE: Duration = Duration::from_millis(50);
 
 /// Pinned NationStates API version: a newtype so a version is never a bare
 /// stringly typed value. 13 was confirmed live on 2026-12-31 (M2 recheck).
@@ -151,6 +157,26 @@ impl<T: Transport> Client<T> {
 
     /// Execute one request. Cache hits return without network traffic.
     pub fn execute(&mut self, request: Request) -> Result<Response, HttpError> {
+        self.execute_inner(request, None)
+    }
+
+    /// Execute one request with a cancellation token. The token is checked
+    /// before the first attempt, before every retry, and during every wait
+    /// (rate limit pacing and backoff), in slices of `CANCEL_SLEEP_SLICE`.
+    /// A cancelled request returns `HttpError::Cancelled` and never retries.
+    pub fn execute_cancellable(
+        &mut self,
+        request: Request,
+        cancel: &CancellationToken,
+    ) -> Result<Response, HttpError> {
+        self.execute_inner(request, Some(cancel))
+    }
+
+    fn execute_inner(
+        &mut self,
+        request: Request,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Response, HttpError> {
         let mut effective = request;
         if !effective.has_header("user-agent") {
             effective = effective.header_unchecked("User-Agent", self.config.user_agent.as_str());
@@ -188,9 +214,10 @@ impl<T: Transport> Client<T> {
 
         let mut attempt: u32 = 0;
         loop {
+            check_cancel(cancel)?;
             attempt += 1;
             let wait = self.limiter.wait_duration(Instant::now());
-            sleep(wait);
+            sleep(wait, cancel)?;
             self.limiter.note_request(Instant::now());
             let result = self.transport.send(&effective, self.config.max_body_bytes);
             let response = match result {
@@ -204,7 +231,7 @@ impl<T: Transport> Client<T> {
                             self.config
                                 .backoff
                                 .delay_for(attempt, None, self.rng.next_unit());
-                        sleep(delay);
+                        sleep(delay, cancel)?;
                         continue;
                     }
                     return Err(err);
@@ -234,7 +261,7 @@ impl<T: Transport> Client<T> {
                     self.config
                         .backoff
                         .delay_for(attempt, retry_after, self.rng.next_unit());
-                sleep(delay);
+                sleep(delay, cancel)?;
                 continue;
             }
 
@@ -270,10 +297,33 @@ pub(crate) fn is_retryable_status(status: u16) -> bool {
     matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
 }
 
-fn sleep(duration: Duration) {
-    if !duration.is_zero() {
-        std::thread::sleep(duration);
+/// Return `HttpError::Cancelled` when the token is set.
+fn check_cancel(cancel: Option<&CancellationToken>) -> Result<(), HttpError> {
+    match cancel {
+        Some(token) if token.is_cancelled() => Err(HttpError::Cancelled),
+        _ => Ok(()),
     }
+}
+
+/// Sleep, checking the token between slices. Without a token this is a
+/// plain sleep. A cancelled sleep returns at once instead of waiting out
+/// the full delay, which can be a minute or more.
+fn sleep(duration: Duration, cancel: Option<&CancellationToken>) -> Result<(), HttpError> {
+    if duration.is_zero() {
+        return Ok(());
+    }
+    let Some(token) = cancel else {
+        std::thread::sleep(duration);
+        return Ok(());
+    };
+    let mut remaining = duration;
+    while !remaining.is_zero() {
+        check_cancel(Some(token))?;
+        let slice = remaining.min(CANCEL_SLEEP_SLICE);
+        std::thread::sleep(slice);
+        remaining = remaining.saturating_sub(slice);
+    }
+    Ok(())
 }
 
 fn epoch_secs_now() -> u64 {

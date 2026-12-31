@@ -2,14 +2,20 @@
 //!
 //! The loop polls crossterm with a short timeout and redraws each pass. It
 //! never blocks on work: while a wait is running (`App::begin_wait`), input
-//! stays responsive, the footer shows the wait, and Esc sets the shared
-//! cancellation flag. Workers from M4 run off this thread and report
-//! completion back to the loop, which calls `App::finish_wait`. See the
-//! wait rule in `src/app/mod.rs`.
+//! stays responsive, the footer shows the wait, and Esc cancels the token.
+//! Requests run on worker threads (`src/worker`) and report completion back
+//! to this loop, which calls `App::finish_wait` with the wait id and shows
+//! the outcome. See the wait rule in `src/app/mod.rs`.
+//!
+//! The loop owns two things beyond the terminal: one `Worker` for jobs and
+//! one shared `OfficialClient`. Both are cancelled and joined before the
+//! terminal is restored.
 
 pub mod terminal;
 
+use crate::api::official::jobs::{version_job, OfficialClient};
 use crate::app::{Action, App, Effect, Screen};
+use crate::worker::{Completion, JobOutcome, Worker};
 use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseEventKind,
@@ -22,6 +28,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::{Frame, Terminal};
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use terminal::{TerminalGuard, UiError};
 
@@ -38,6 +45,14 @@ const NAV_WIDTH: u16 = 18;
 const ACCENT: Color = Color::Cyan;
 const SELECTED_BG: Color = Color::DarkGray;
 const MUTED: Color = Color::DarkGray;
+
+/// Payload a job hands back to the loop. The shell shows text in the footer,
+/// so jobs produce their status line. Endpoint screens in M4.3 and later
+/// widen this to typed screen data.
+pub type StatusLine = String;
+
+/// Footer text shown when a wait ends in cancellation with no message.
+const CANCELLED_TEXT: &str = "Cancelled.";
 
 /// Mouse hit rectangles from the last draw, for the nav list.
 #[derive(Debug, Default)]
@@ -96,6 +111,7 @@ fn action_for_key(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('?') | KeyCode::Char('h') => Some(Action::OpenHelp),
         KeyCode::Char('y' | 'Y') => Some(Action::AnswerUpdates(true)),
         KeyCode::Char('n' | 'N') => Some(Action::AnswerUpdates(false)),
+        KeyCode::Char('v' | 'V') => Some(Action::CheckVersion),
         KeyCode::Char(digit @ '1'..='6') => {
             let index = digit as usize - '1' as usize;
             Screen::navigable()
@@ -261,6 +277,7 @@ fn main_lines(app: &App) -> Vec<Line<'static>> {
             Line::from("Mouse click on Screens: go to screen"),
             Line::from("Mouse wheel: next or previous screen"),
             Line::from("y or n: answer the update prompt, or set updates in Settings"),
+            Line::from("v: check the NationStates API version"),
             Line::from("Esc: cancel a wait, close Help, or defer the update prompt"),
             Line::from("q or Ctrl+C: quit"),
         ],
@@ -296,7 +313,7 @@ fn footer(app: &App) -> Paragraph<'static> {
     let hint = match app.screen() {
         Screen::FirstLaunch => "y enable | n disable | Esc later",
         Screen::Help => "Esc back",
-        _ => "Tab navigate | 1-6 screens | ? help | q quit",
+        _ => "Tab navigate | 1-6 screens | v check API | ? help | q quit",
     };
     Paragraph::new(hint).style(Style::default().fg(MUTED))
 }
@@ -306,10 +323,13 @@ fn footer(app: &App) -> Paragraph<'static> {
 /// aborting the session.
 ///
 /// This function polls with a timeout and never sleeps on work, so input
-/// stays responsive during a wait. No network call runs here in M3; from
-/// M4, requests run on a worker thread that receives the cancellation
-/// flag from `App::begin_wait` and reports completion to this loop.
+/// stays responsive during a wait. Requests run on worker threads that
+/// receive the token from `App::begin_wait` and report completion here.
+/// Workers are cancelled and joined before the terminal is restored.
 pub fn run(app: &mut App, config_path: &Path) -> Result<(), UiError> {
+    let client = Arc::new(OfficialClient::new(app.config().nation.clone()));
+    let mut worker: Worker<StatusLine> = Worker::new();
+
     let mut guard = TerminalGuard::install()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -317,6 +337,11 @@ pub fn run(app: &mut App, config_path: &Path) -> Result<(), UiError> {
 
     let mut hits = HitState::default();
     loop {
+        // Completions are drained before the draw so the footer shows the
+        // result on the frame that follows the worker.
+        while let Some(completion) = worker.try_recv() {
+            apply_completion(app, completion);
+        }
         terminal.draw(|frame| draw(frame, app, &mut hits))?;
         if app.should_quit() {
             break;
@@ -330,6 +355,7 @@ pub fn run(app: &mut App, config_path: &Path) -> Result<(), UiError> {
                             app.set_error(format!("Could not save config: {err}"));
                         }
                     }
+                    Effect::CheckVersion => start_version_job(app, &mut worker, &client),
                     Effect::Quit => break,
                     Effect::None => {}
                 }
@@ -337,21 +363,62 @@ pub fn run(app: &mut App, config_path: &Path) -> Result<(), UiError> {
         }
     }
 
+    // Running jobs are stopped before the terminal is handed back, so no
+    // worker is sleeping on a request while the app exits.
+    worker.shutdown();
     terminal.show_cursor()?;
     guard.restore()?;
     Ok(())
 }
 
+/// Start the version check on a worker thread. The wait is recorded before
+/// the thread starts, so the footer is correct even if the spawn fails. A
+/// spawn failure ends the wait at once and reports the reason.
+pub fn start_version_job(
+    app: &mut App,
+    worker: &mut Worker<StatusLine>,
+    client: &Arc<OfficialClient>,
+) {
+    let handle = app.begin_wait("Checking API version");
+    let spawned = worker.spawn(
+        handle.id(),
+        handle.cancel().clone(),
+        version_job(Arc::clone(client)),
+    );
+    if let Err(err) = spawned {
+        app.finish_wait(handle.id());
+        app.set_error(err.to_string());
+    }
+}
+
+/// Show the result of one finished job. A completion whose id is no longer
+/// the current wait is dropped, so a cancelled worker that reports late
+/// cannot overwrite a newer wait or its result.
+pub fn apply_completion(app: &mut App, completion: Completion<StatusLine>) {
+    let id = completion.id();
+    let outcome = completion.into_outcome();
+    if !app.finish_wait(id) {
+        return;
+    }
+    match outcome {
+        JobOutcome::Done(status) => app.set_status(status),
+        JobOutcome::Failed(failure) => app.set_error(failure.message().to_string()),
+        JobOutcome::Cancelled => app.set_status(CANCELLED_TEXT),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{action_for_event, draw, HitState};
-    use crate::app::{Action, App, Screen};
+    use super::{action_for_event, apply_completion, draw, HitState, StatusLine};
+    use crate::app::{Action, App, Effect, Screen};
     use crate::config::Config;
+    use crate::worker::{JobOutcome, Worker};
     use crossterm::event::{
         Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     };
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
+    use std::time::{Duration, Instant};
 
     fn app() -> App {
         App::new(Config {
@@ -416,6 +483,10 @@ mod tests {
             (
                 KeyEvent::new(KeyCode::Char('3'), KeyModifiers::NONE),
                 Some(Action::SelectScreen(Screen::Region)),
+            ),
+            (
+                KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE),
+                Some(Action::CheckVersion),
             ),
             (KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE), None),
             (
@@ -485,6 +556,126 @@ mod tests {
         let text = buffer_text(&terminal);
         assert!(text.contains("Check for updates on launch?"), "{text}");
         assert!(text.contains("y enable"), "{text}");
+    }
+
+    /// Wait for one completion, with a bound so a broken worker fails the
+    /// test instead of hanging it.
+    fn next_completion(worker: &mut Worker<StatusLine>) -> super::Completion<StatusLine> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Some(completion) = worker.try_recv() {
+                return completion;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the worker did not report within 5 seconds");
+    }
+
+    #[test]
+    fn done_completion_ends_the_wait_and_shows_the_status() {
+        let mut app = app();
+        let mut worker: Worker<StatusLine> = Worker::new();
+        let handle = app.begin_wait("Checking API version");
+        let spawned = worker.spawn(
+            handle.id(),
+            handle.cancel().clone(),
+            Box::new(|_| JobOutcome::Done("NationStates API version 13.".to_string())),
+        );
+        assert!(spawned.is_ok(), "spawn must succeed");
+
+        apply_completion(&mut app, next_completion(&mut worker));
+        assert!(!app.is_waiting());
+        match app.status() {
+            Some(status) => {
+                assert!(!status.is_error);
+                assert_eq!(status.text, "NationStates API version 13.");
+            }
+            None => panic!("a finished job must report in the footer"),
+        }
+    }
+
+    #[test]
+    fn failed_completion_sets_an_error_status() {
+        let mut app = app();
+        let mut worker: Worker<StatusLine> = Worker::new();
+        let handle = app.begin_wait("Checking API version");
+        let spawned = worker.spawn(
+            handle.id(),
+            handle.cancel().clone(),
+            Box::new(|_| {
+                JobOutcome::Failed(crate::worker::JobFailure::new(
+                    "version check failed: no route to host.",
+                ))
+            }),
+        );
+        assert!(spawned.is_ok(), "spawn must succeed");
+
+        apply_completion(&mut app, next_completion(&mut worker));
+        match app.status() {
+            Some(status) => {
+                assert!(status.is_error);
+                assert!(status.text.contains("no route to host"), "{}", status.text);
+            }
+            None => panic!("a failed job must report in the footer"),
+        }
+    }
+
+    #[test]
+    fn cancelled_completion_says_so() {
+        let mut app = app();
+        let mut worker: Worker<StatusLine> = Worker::new();
+        let handle = app.begin_wait("Checking API version");
+        let spawned = worker.spawn(
+            handle.id(),
+            handle.cancel().clone(),
+            Box::new(|_| JobOutcome::Cancelled),
+        );
+        assert!(spawned.is_ok(), "spawn must succeed");
+
+        apply_completion(&mut app, next_completion(&mut worker));
+        assert!(!app.is_waiting());
+        match app.status() {
+            Some(status) => {
+                assert!(!status.is_error);
+                assert_eq!(status.text, super::CANCELLED_TEXT);
+            }
+            None => panic!("a cancelled job must report in the footer"),
+        }
+    }
+
+    #[test]
+    fn late_completion_for_a_replaced_wait_is_dropped() {
+        let mut app = app();
+        let mut worker: Worker<StatusLine> = Worker::new();
+        let first = app.begin_wait("Checking API version");
+        let spawned = worker.spawn(
+            first.id(),
+            first.cancel().clone(),
+            Box::new(|_| JobOutcome::Done("stale result".to_string())),
+        );
+        assert!(spawned.is_ok(), "spawn must succeed");
+        // A second wait replaces the first before the first worker reports.
+        let second = app.begin_wait("Checking API version");
+        apply_completion(&mut app, next_completion(&mut worker));
+
+        assert!(app.is_waiting());
+        match app.wait() {
+            Some(wait) => assert_eq!(wait.id(), second.id()),
+            None => panic!("the newer wait must still be recorded"),
+        }
+        assert!(app.status().is_none());
+    }
+
+    #[test]
+    fn cancelled_wait_sets_the_worker_token() {
+        let mut app = app();
+        let handle = app.begin_wait("Checking API version");
+        assert_eq!(app.handle(Action::Back), Effect::None);
+        assert!(handle.cancel().is_cancelled());
+        match app.wait() {
+            Some(wait) => assert!(wait.cancel_requested()),
+            None => panic!("the wait must stay until the worker reports"),
+        }
     }
 
     #[test]

@@ -523,3 +523,64 @@ Outcome: Recorded in HANDOFF.md with the CI result after the push.
 
 Decision: Record the push and the CI result for the M4.1 code commit.
 Outcome: The push of `577a39d..0e8c8e6` succeeded on the first attempt with the GIT_ASKPASS helper. The helper was syntax-checked, deleted after use, and `.git/config` was checked for a token afterwards (none). CI run 53024641032 on 0e8c8e6 completed with success on the Linux runner. HANDOFF.md records this run.
+
+## 2026-12-31: M4.2 scope: worker plumbing plus one real public job
+
+Decision: Complete M4.2 as the worker plumbing item in MASTER.md, without endpoint screens. The item delivers `src/worker` (thread per job, wait ids, cancellation token, completion channel), the cancellable path in the M2 client, the `App` wait id round trip, and one real job that exercises the whole path: a public `a=version` check bound to the `v` key, whose result is shown as a footer status line.
+Alternatives considered: Plumb the worker with no caller and prove it only in tests, leaving the shell without any job. Add the full Nation screen with a nation summary request. Start M4.3 shard parsing and wire the worker at the same time. Make the version check a hidden startup request.
+Reason: A worker with no caller is unexercised code in the shipped binary, and the M3 event loop rule only holds if a request can actually reach the worker. M4.1 already shipped the `a=version` parser and the version URL is public, unauthenticated, and non-state-changing, so it is the smallest real job that proves the plumbing: thread, token, User-Agent, rate limiter, cache, parser, footer. A Nation screen or a startup check would either be endpoint work (M4.3 and later) or a network call the user did not ask for. Nothing is authenticated, so the M4.6 secure-store gate is untouched.
+Outcome: M4.2 is done and checked in MASTER.md. `v` starts the check from any navigable screen; Help and the footer hint name the key. M4.3 remains the next item and was not started.
+
+## 2026-12-31: Worker model: one thread per job, wait ids, completion channel
+
+Decision: `src/worker` provides a `Worker<T>` that starts each job on its own named thread, an `mpsc` channel for completions, a `CancellationToken` (an `Arc<AtomicBool>` behind a newtype), a `WaitId` newtype allocated from a process counter, and a typed `JobOutcome<T>` of `Done`, `Failed(JobFailure)`, or `Cancelled`. `Worker` tracks its threads, reaps finished ones on each poll, and `Worker::drop` cancels and joins whatever is left. The payload type is generic; the shell uses a status line and endpoint screens will widen it.
+Alternatives considered: A fixed size thread pool with a job queue. An async runtime. A channel per job instead of one completion channel. Returning the payload through a mutex slot instead of a channel.
+Reason: The shell runs at most one request at a time (the app refuses a second while a wait is recorded), so a pool would add idle threads to a size-sensitive binary and buy nothing. One thread per job keeps cancellation simple: the thread is the job, and joining it is the only way it can outlive the app. `WaitId` exists so a late completion from a cancelled or replaced worker cannot end a newer wait, which a bare channel without ids cannot express. AGENTS.md asks for newtypes for ids and enums for states; this follows it.
+Outcome: `src/app` returns a `WaitHandle` (id plus token) from `begin_wait`, and `finish_wait(WaitId)` ignores ids that are not current, with unit tests for the stale case. `Worker::shutdown` is called before the terminal is restored in `ui::run`.
+
+## 2026-12-31: Cancellation inside the client, with sliced sleeps
+
+Decision: Add `Client::execute_cancellable(request, &CancellationToken)` and a `HttpError::Cancelled` variant. The token is checked before the first attempt, before every retry, and during every rate limit and backoff wait. Long waits are served in 50 ms slices (`CANCEL_SLEEP_SLICE`) so a cancellation request is noticed quickly instead of after a 30 to 60 second sleep. `Client::execute` keeps its M2 signature and behaviour and delegates with no token.
+Alternatives considered: Check the token only between whole jobs, as the M3 decision allowed. Make the client own the token in a field. Make the sleep unbounded and let the user wait it out.
+Reason: The M3 decision recorded that cancellation is cooperative and that a cancellable sleep inside the client was M4 or M8 work. Without it, Esc during a backoff or rate limit wait does nothing visible for up to a minute, which is exactly the case the rule was written for. Sliced sleeps need no new dependency and no async runtime. Keeping the token out of the client struct keeps `Client` free of session state and lets one client serve cancellable and uncancellable callers.
+Outcome: A cancelled request returns `HttpError::Cancelled`, never retries, and discards any response it may have received. `tests/worker_plumbing.rs` covers: a pre-cancelled request sends nothing, cancellation during a retry wait stops the next attempt, and a 503 is still retried when no cancellation is requested. Sleep slicing costs one extra flag read per 50 ms.
+
+## 2026-12-31: One shared official client, built on first use
+
+Decision: `api/official/jobs.rs` holds `OfficialClient`, which owns one `Client<UreqTransport>` behind `Arc<Mutex<...>>`, built with `OnceLock` on the first job and reused by every later job. Jobs take an `Arc<OfficialClient>` and call `with_client`. A poisoned lock is recovered with `into_inner` rather than reported.
+Alternatives considered: A new client per job. A client created in `main` and passed down. A client owned by the worker thread.
+Reason: The M2 client holds the rate limiter and the response cache. A client per job would forget the observed `RateLimit-*` state between requests, so a user pressing `v` repeatedly could send requests the limiter would otherwise have paced. AGENTS.md requires the limit to be enforced in code. Building lazily keeps a TLS or socket setup failure attached to the request the user asked for instead of turning startup into a failure path. Poison recovery is safe here because the client contains only plain limiter and cache values; refusing all later requests until restart would be the worse failure.
+Outcome: The shared client carries the User-Agent built from the configured nation (`UserAgent::current`), so an unconfigured nation sends no nation segment. No credential is held by `OfficialClient`; the authenticated shards still wait for M4.6.
+
+## 2026-12-31: Wait ids, one request at a time, and the `v` key
+
+Decision: `Action::CheckVersion` is bound to `v` and `V`, ignored on the first-launch prompt and on Help, and refused with the footer text "A request is already running. Wait for it to finish." while a wait is recorded. `Effect::CheckVersion` tells the runner to begin the wait and spawn the job. The Help screen and the footer hint name the key.
+Alternatives considered: Bind the check to Enter or `r`. Allow several concurrent requests with a queue. Add a Settings entry to check the version.
+Reason: Navigation, the update prompt, Help, and quit already own their keys; `v` was unused and names the action. One request at a time keeps the single wait slot, the single cancellation token, and the single footer line unambiguous, and it keeps the app inside the server's rate limit by construction. `r` reads as refresh and belongs to an endpoint screen in M4.3.
+Outcome: Unit tests cover the refusal, the ignored screens, and the accepted case. The event loop starts the job, the token reaches the client, and the completion sets a plain status or an error status.
+
+## 2026-12-31: M4.2 completion criteria, no further split
+
+Decision: Complete M4.2 in one session without splitting it. The item is (a) the worker module, (b) the cancellable client path, (c) the app wait id round trip, (d) the one real job, and (e) tests for each. SSE reconnection, a request queue, and endpoint screens are out of scope.
+Alternatives considered: Split the worker module from the job. Split the cancellable client into its own item. Defer the real job to M4.3.
+Reason: AGENTS.md allows a split only when a milestone is too large for one session. These five parts are small and interlock: a job without a cancellable client makes Esc useless, and a worker without a job is dead code. Splitting would add handoff churn without reducing risk.
+Outcome: MASTER.md checks M4.2. M4.3 (public region and world shards) is next and was not started.
+
+## 2026-12-31: Failed attempt: clone embedded the token in the git remote, fourth time
+
+Decision: Record that this session repeated the clone mistake: the clone command put the uploaded token inside the HTTPS URL, so git wrote it into `.git/config` as the origin URL.
+Alternatives considered: Leave the URL because the clone was local to the sandbox. Delete and reclone.
+Reason: The rule in HANDOFF.md and the three earlier entries applies every session. The sandbox snapshot includes `/home/user`, so `.git/config` would have persisted the token. HANDOFF.md now names the clone URL as a place the mistake keeps happening.
+Outcome: A grep of `.git/config` found the token. `origin` was reset to `https://github.com/ianthella/nstui.git` at once and a second grep confirmed zero matches. The token was not printed and not committed. Pushes use the `GIT_ASKPASS` helper described in the other push entries, with the token read from the uploaded env file into the command environment only. Next session: clone with the plain public URL and authenticate only when pushing.
+
+## 2026-12-31: M4.2 verification
+
+Decision: Verify M4.2 with the full local gate, a live check through the app itself, and record both.
+Outcome: `cargo fmt --all -- --check` passes (the first check failed only on formatting of the new files, and `cargo fmt --all` fixed them). `cargo clippy --all-targets --locked -- -D warnings` passes, exit 0. `cargo test --locked` passes on Rust 1.85.1: 89 lib unit tests, 1 binary test, 12 http_client tests (1 ignored live test), 5 official_endpoints tests, 2 tui_shell tests, 6 worker_plumbing tests, 0 doc tests. One test failed on the first run: `worker::tests::cancel_stops_a_cooperative_job` returned `Done(())` because the job in that test finished through a poll helper that returned true immediately. The test was rewritten so the job can only finish through the token; the suite passes since. The release build and binary size were not measured, because M4.2 is not a release.
+
+## 2026-12-31: Live check of the worker path through the app binary
+
+Decision: Run the built debug binary under a pseudo terminal after the gate passed, and record what the run showed. This is a manual check, never part of CI, and it made exactly two public `a=version` requests in total.
+Alternatives considered: Rely only on fixture and fake transport tests. Skip the live check because M4.2 adds no new endpoint.
+Reason: M4.2 changes the input loop, thread lifecycle, and terminal restore path. The unit tests cover state transitions but not the assembled binary, and the M3 and M4.1 sessions both ended without a real-terminal run. The request is public, unauthenticated, read only, and identifies nstui in the User-Agent with no nation segment.
+Outcome: With a 100x30 pty, pressing `n` at the prompt wrote `updates_enabled=false` to a temporary config, and pressing `v` showed "Waiting: Checking API version. Esc cancels." followed by "NationStates API version 13." in the footer, so version 13 is still current on 2026-12-31. `q` exited 0 and the terminal was restored. A second run sent `v` then Esc 50 ms later: the request had already finished, so the footer showed the version and no cancellation state was observed. A human keypress cannot cancel a request that completes in under a second, which is expected; the cancellation path is covered deterministically by `tests/worker_plumbing.rs` with a scripted transport. A first attempt at this check captured no screen text because the pty had a 0x0 window size and the app correctly showed "Terminal too small."; setting TIOCSWINSZ to 100x30 fixed the capture.

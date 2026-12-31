@@ -8,6 +8,11 @@
 //! - `nation`: parsing of the public nation shard summary (NAME and REGION)
 //! - `xml`: a small reader for flat top-level elements in API responses
 //! - `error`: typed parse errors
+//! - `jobs`: worker-thread jobs for official requests, and the shared
+//!   client they use (M4.2)
+//!
+//! Item 2 adds worker plumbing only: `jobs::version_job` is the first real
+//! request, and it is a public version check, not an endpoint screen.
 //!
 //! Source for the endpoint shapes: official API documentation, read 2026-12-31.
 //! Last verified live on 2026-12-31: `a=version` returned 13. The nation shard
@@ -15,6 +20,7 @@
 //! Private shards and commands (X-Pin, X-Password, X-Autologin) are not in this module yet.
 
 pub mod error;
+pub mod jobs;
 pub mod nation;
 pub mod query;
 pub mod version;

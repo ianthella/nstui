@@ -2,17 +2,22 @@
 
 ## Status
 
-M0, M1, M2, and M3 are complete. M4 (official endpoints) is in progress and split into ten items in MASTER.md. M4.1 is complete: the public, unauthenticated read foundation in `src/api/official/`. It has validated shard scopes and lists (`query`), RegionName, the `a=version` parser (`version`), the public nation summary parser for NAME and REGION (`nation`), a flat XML reader (`xml`), and typed parse errors (`error`). The shell still makes no endpoint calls. The update prompt still only saves the preference (checks ship in M6).
+M0, M1, M2, and M3 are complete. M4 (official endpoints) is in progress and split into ten items in MASTER.md. M4.1 and M4.2 are complete.
+
+- M4.1: the public, unauthenticated read foundation in `src/api/official/`: validated shard scopes and lists (`query`), RegionName, the `a=version` parser (`version`), the public nation summary parser for NAME and REGION (`nation`), a flat XML reader (`xml`), and typed parse errors (`error`).
+- M4.2: worker plumbing. `src/worker` runs each job on its own thread with a `WaitId`, a `CancellationToken`, and a typed completion channel. `Client::execute_cancellable` checks the token before each attempt and during waits, in 50 ms slices, and returns `HttpError::Cancelled`. `App::begin_wait` returns a `WaitHandle` and `App::finish_wait(WaitId)` ignores stale completions. One real job ships: `v` checks `a=version` on a worker thread through a shared `OfficialClient` and reports in the footer.
+
+No endpoint screens exist yet. No authenticated call has been made. The update prompt still only saves the preference (checks ship in M6).
 
 ## Last session
 
-2026-12-31, M4.1 only. Read AGENTS.md, HANDOFF.md, MASTER.md, and DECISIONS.md in order. The token from the uploaded env file was used for the clone. It was found inside .git/config afterwards, and origin was reset and verified clean (DECISIONS.md, third clone entry). Live `a=version` returned 13 (pin unchanged). Split M4 into ten items in MASTER.md and recorded the split. Implemented M4.1 with fixture-backed unit and integration tests (`tests/official_endpoints.rs`). Added no dependencies. Installed a sandbox-local rustup 1.85.1 toolchain with rustfmt and clippy outside the repository for the format and lint gate. Format check, clippy with `-D warnings`, and `cargo test --locked` all pass. Did not start M4.2.
+2026-12-31, M4.2 only. Read AGENTS.md, HANDOFF.md, MASTER.md, and DECISIONS.md in order. The clone put the token in the remote URL again (fourth time); `origin` was reset and verified clean the same minute (DECISIONS.md). Installed a sandbox-local rustup 1.85.1 toolchain with rustfmt and clippy outside the repository for the format and lint gate. Implemented the worker module, the cancellable client path, the wait id round trip, and the `v` version check job. Added `tests/worker_plumbing.rs` and new unit tests in `app`, `ui`, `worker`, and `official::jobs`. Added no dependencies. Format check, clippy with `-D warnings`, and `cargo test --locked` pass (see Build and test). Did not start M4.3.
 
 ## Next milestone
 
-M4.2: Worker plumbing. Run official requests on a worker thread, pass the M3 cancellation flag from `App::begin_wait`, and call `App::finish_wait` when the worker reports completion. No endpoint screens yet. Rules for this item are in the M3 event loop decision and in "Notes for next session" below.
+M4.3: public region and world shards. Parsers and fixtures for the region shards (delegate, embassies, factbook, flag, happenings, officers, tags and others) and the world shards (numnations, numregions, regionsbytag and others), with live rechecks recorded in MASTER.md. Screen data replaces the status-line payload of the worker job, so `Worker<T>` gets a typed payload and the Region and World screens get content.
 
-After M4.2, M4.3 (public region and world shards) is next. M4.6 (secure-store decision) gates every authenticated call. Do not skip it.
+After M4.3: M4.6 (secure-store decision) gates every authenticated call. Do not skip it.
 
 ## In progress
 
@@ -20,7 +25,7 @@ Nothing.
 
 ## Blockers
 
-None that stop M4.2.
+None that stop M4.3.
 
 ## Open questions
 
@@ -28,11 +33,12 @@ None that stop M4.2.
 - No authenticated NationStates session has been available. Login-gated form fields (region control, settings, telegrams, change region, UN status) are unverified. Internal endpoint rate limits are unpublished. No authenticated live API call has been made.
 - Credential persistence: in-memory only (DECISIONS.md). Storing X-Pin or autologin on disk needs the secure-store decision (M4.6) before any authenticated call ships. Candidate: Windows Credential Manager through an established crate.
 - The user's nation is not configured in this sandbox. The config file has no nation key yet, so the User-Agent has no nation segment. Ask the user for the nation name before any nation-specific live check. Do not invent one (DECISIONS.md, placeholder nation entry).
-- Disk caching: deferred. A cache key derivation belongs with the M4 endpoint work.
+- Disk caching: deferred. A cache key derivation belongs with the M4 endpoint work. The in-memory cache is now shared across jobs through `OfficialClient`.
 - SSE streaming (M4.8): not in the M2 transport, which is request and response only.
 - WA council id mapping (M4.4): MASTER.md lists wa=3 GA, wa=2 SC, wa=1 Legacy, wa=0 cross-council lookup. Confirm live before parsing.
 - Action pinning: CI pins actions to major tags. Full commit SHA pinning is a candidate for M8.
 - Toolchain pin: ratatui 0.30.x and the newest transitive crates need Rust 1.86 or 1.88. Raising the Rust 1.85.1 pin is an M8 decision (see the lock warning below).
+- Request queueing: the shell runs one request at a time by design (DECISIONS.md, M4.2 wait ids). If M4.3 needs several requests per screen, decide between sequential jobs on one wait and a queue; do not widen to concurrent jobs without deciding how the footer and the token are shared.
 
 ## Build and test
 
@@ -45,32 +51,32 @@ Toolchain: Rust 1.85.1 (CI pin). Use `--locked` everywhere. Cargo.lock is commit
 - Format check: `cargo fmt --all -- --check`
 - Lint (warnings are errors): `cargo clippy --all-targets --locked -- -D warnings`
 - Manual live smoke check (never in CI): `NSTUI_LIVE_NATION=testlandia cargo test --locked --test http_client live_ -- --ignored`
-- Manual shell smoke check (never in CI): run the built binary in a real terminal, or under a PTY. Press `n` at the first-launch prompt and confirm the config file gains `updates_enabled=false`; press `q` and confirm exit 0. Esc at the prompt must create no config file.
+- Manual shell smoke check (never in CI): run the built binary in a real terminal, or under a PTY. Press `n` at the first-launch prompt and confirm the config file gains `updates_enabled=false`; press `v` and confirm the footer shows the API version (this makes one live `a=version` request); press `v` again and press Esc during the wait and confirm the footer says "Cancelling." and then "Cancelled."; press `q` and confirm exit 0. Esc at the prompt must create no config file.
 
-CI run 53024641032 on the M4.1 code commit 0e8c8e6 passed every step (format check, clippy with `-D warnings`, and tests on the pinned Rust 1.85.1 toolchain).
+Local status on 2026-12-31 (M4.2), on the committed tree with Rust 1.85.1: `cargo fmt --all -- --check` passes, `cargo clippy --all-targets --locked -- -D warnings` passes (exit 0), and `cargo test --locked` passes with 89 lib unit tests, 1 binary test, 12 http_client tests (1 ignored live test), 5 official_endpoints tests, 2 tui_shell tests, 6 worker_plumbing tests, and 0 doc tests. The ignored live test was not rerun.
 
-Local status on 2026-12-31 (M4.1): format check, clippy with `-D warnings`, and `cargo test --locked` pass on Rust 1.85.1 (72 unit tests, 1 binary test, 11 http_client tests with 1 ignored live test, 5 official_endpoints tests, 2 tui_shell tests). The ignored live test was not rerun.
+Local format and lint setup (sandbox only, not part of the repo): the system Debian toolchain has no rustfmt or clippy. Install a minimal rustup 1.85.1 toolchain with `RUSTUP_HOME=/home/user/.rustup-nstui` and `CARGO_HOME=/home/user/.cargo-nstui` (outside the repository), with `-c rustfmt -c clippy`, then put its bin directory first on PATH. Remove those directories at the end of the session.
 
-Local format and lint setup (sandbox only, not part of the repo): the system Debian toolchain has no rustfmt or clippy. Install a minimal rustup 1.85.1 toolchain with `RUSTUP_HOME` and `CARGO_HOME` set to directories outside the repository, with `-c rustfmt -c clippy`, then put its bin directory first on PATH. Remove those directories at the end of the session.
-
-Long builds: run them as managed background processes with output written to a log file (`cargo ... > log 2>&1; echo EXIT=$? >> log`). A cold build takes 13 to 20 minutes on this sandbox. Piping through `tail` hides progress.
+Long builds: run them as managed background processes with output written to a log file (`cargo ... > log 2>&1; echo EXIT=$? >> log`). A cold build takes 13 to 20 minutes on this sandbox, and a single crate recompile plus link took 29 minutes in M4.2. Piping through `tail` hides progress.
 
 Warning on dependency updates: do not run a blind `cargo update` on the Rust 1.85 pin. The newest `idna_adapter` (1.2.2) and icu 2.4 crates require Rust 1.86 and 1.88, and `instability` 0.3.11 or newer plus darling 0.23/0.24 require Rust 1.88. Cargo.lock holds `idna_adapter` at 1.2.0 (icu 1.5 subtree) and `instability` at 0.3.10 (darling 0.20.11), which build on 1.85. See DECISIONS.md, 2026-12-31, M2 and M3 transitive pin entries. Revisit only with a deliberate toolchain decision.
 
-Binary sizes (MASTER.md, Binary size): M3 release binary 621,104 bytes on Linux. M4.1 did not change the release build measurement (not a release). The first full size including HTTP and the official endpoints, and the Windows size, are recorded in M7.
+Binary sizes (MASTER.md, Binary size): M3 release binary 621,104 bytes on Linux. M4.1 and M4.2 are not releases and were not measured. M4.2 links the HTTP client into the binary through `ui::run`, so the next release measurement will be the first one that includes it; expect it to rise toward the M2 probe figure of 1,743,304 bytes. The first full size including HTTP and the Windows size are recorded in M7.
 
 ## Notes for next session
 
 - Read AGENTS.md, then HANDOFF.md, then MASTER.md, then DECISIONS.md.
-- Work on M4.2 only. Do not start M4.3.
-- Remote: origin is https://github.com/ianthella/nstui.git with no credential. Never put a token in a URL or in the repository, including the clone URL. This mistake has now happened in M1, M2, M3, and M4 (see DECISIONS.md). Clone without a token where possible. If a clone ever embeds one, reset the remote URL immediately and grep .git/config to confirm.
-- To push, use `GIT_ASKPASS` with a helper in /tmp that prints the `GITHUB_TOKEN` environment variable for the username and password prompts. Source the token from /home/user/uploads/ghToken.env.txt into the command environment only. The file is mode 600. Check the helper with `sh -n`, delete it after use, and grep `.git/config` for the token afterwards.
-- Do not run `Client::execute` on the event loop thread. Use a worker thread, the `App::begin_wait` cancellation flag, and `App::finish_wait` on completion (M4.2). Workers must check the flag between attempts.
+- Work on M4.3 only. Do not start M4.4.
+- Remote: origin is https://github.com/ianthella/nstui.git with no credential. Never put a token in a URL or in the repository, including the clone URL. This mistake has now happened in M1, M2, M3, M4, and the M4.2 session (see DECISIONS.md). Clone with the plain public URL. If a clone ever embeds one, reset the remote URL immediately and grep .git/config to confirm.
+- To push, use `GIT_ASKPASS` with a helper in /tmp that prints the `GITHUB_TOKEN` environment variable for the username and password prompts. Source the token from /home/user/uploads/ghToken.env.txt into the command environment only. Check the helper with `sh -n`, delete it after use, and grep `.git/config` for the token afterwards.
+- Do not run `Client::execute` on the event loop thread. Use `Effect` plus a worker job: `app.begin_wait(label)` gives a `WaitHandle`, `worker.spawn(handle.id(), handle.cancel().clone(), job)` starts it, and `ui::apply_completion` ends the wait. Workers must check the token between attempts; `execute_cancellable` already does this inside the client.
+- One request at a time: the app refuses `Action::CheckVersion` while a wait is recorded. If M4.3 needs several requests for one screen, decide the queue rule first (HANDOFF Open questions) instead of starting overlapping jobs.
+- `OfficialClient` is shared and lazily built. Use `with_client` for every official request so the rate limiter and cache keep their state. Do not build a client per job.
 - The User-Agent is `nstui/<version> (https://github.com/ianthella/nstui; nation: <name>)`, with the nation segment omitted until a nation is configured. Do not invent a nation name for live calls.
 - The config file rejects secret keys by design. Do not add a password, pin, or autologin key to it. Authenticated persistence needs the M4.6 secure-store decision first.
 - Do not automate actions prohibited by the official docs or the Script Rules. Prohibited through HTML: creating a nation, answering or dismissing an issue, sending a telegram. Restricted actions are manual only, one request at a time.
 - Respect the official API rate limit from response headers. Do not hardcode 50 requests per 30 seconds. The M2 limiter reads RateLimit-* headers and honors Retry-After.
 - POST requests are never retried automatically by the M2 client (see DECISIONS.md). Endpoint code must keep that property for private commands.
 - The XML reader in `src/api/official/xml.rs` handles only flat shapes. Any item that needs nesting (WA, cards, dossier) must revisit the decision in DECISIONS.md before adding a parser crate.
-- Terminal restore in M3 is a panic hook plus a drop guard, because the release profile uses panic = "abort". Do not remove the hook when editing `src/ui/terminal.rs`.
+- Terminal restore in M3 is a panic hook plus a drop guard, because the release profile uses panic = "abort". Do not remove the hook when editing `src/ui/terminal.rs`. `ui::run` calls `worker.shutdown()` before restoring, so no worker outlives the terminal.
 - Research captures matching .research* are gitignored. Record findings in MASTER.md and DECISIONS.md instead of committing captures.

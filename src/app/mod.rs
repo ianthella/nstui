@@ -6,20 +6,22 @@
 //! That split keeps navigation, the first-launch update prompt, and wait
 //! state testable without a terminal.
 //!
-//! Long work rule, decided in M3 for the M2 synchronous client:
-//! `Client::execute` sleeps while it waits out rate limits and backoff, so
-//! it must never run on the event loop thread. From M4, a request runs on
-//! a worker thread. The worker gets the cancellation flag returned by
-//! `begin_wait`, the event loop keeps polling input with a short timeout,
-//! the footer shows the wait, and Esc sets the flag. Cancellation is
-//! cooperative: the worker (and any future cancellable sleep in the
-//! client) checks the flag and reports completion, at which point the
-//! loop calls `finish_wait`. Until a worker reports, the wait stays
-//! visible even after cancellation is requested.
+//! Long work rule, decided in M3 for the M2 synchronous client and wired in
+//! M4.2: `Client::execute` sleeps while it waits out rate limits and
+//! backoff, so it never runs on the event loop thread. A request runs on a
+//! worker thread (`src/worker`). `begin_wait` returns a `WaitHandle`, which
+//! carries the `WaitId` and the `CancellationToken` the worker gets. The
+//! loop keeps polling input with a short timeout, the footer shows the
+//! wait, and Esc cancels the token. Cancellation is cooperative: the job
+//! checks the token between attempts, and `Client::execute_cancellable`
+//! checks it before each attempt and during each backoff sleep. When the
+//! worker reports, the loop calls `finish_wait` with the same id. A
+//! completion for an id that is no longer current is ignored. Until a
+//! worker reports, the wait stays visible even after cancellation is
+//! requested.
 
 use crate::config::Config;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use crate::worker::{CancellationToken, WaitId};
 
 /// One screen. `FirstLaunch` is transient: it is reachable only at startup
 /// when the update preference is unanswered, or not at all. `Help` remembers
@@ -99,6 +101,10 @@ pub enum Action {
     /// Answer the update prompt, or change the update preference in
     /// Settings. Ignored on other screens.
     AnswerUpdates(bool),
+    /// Ask for a public API version check. Ignored while a request runs and
+    /// on the screens that are not navigable. This is the first real job on
+    /// the worker thread (M4.2), not an endpoint screen.
+    CheckVersion,
     /// A timer tick or resize. Redraw only.
     Tick,
 }
@@ -113,6 +119,9 @@ pub enum Effect {
     /// Save `app.config` to the config file now. A save failure is reported
     /// in the footer; the in-memory answer still counts for this session.
     SaveConfig,
+    /// Start the version check job. The runner calls `begin_wait`, spawns
+    /// the job on a worker thread, and reports its completion.
+    CheckVersion,
 }
 
 /// A footer message. Errors render in a different color from plain status.
@@ -132,12 +141,18 @@ pub struct Status {
 /// attempts and report completion instead of being waited on directly.
 #[derive(Debug, Clone)]
 pub struct WaitState {
+    id: WaitId,
     label: String,
-    cancel: Arc<AtomicBool>,
+    cancel: CancellationToken,
     cancel_requested: bool,
 }
 
 impl WaitState {
+    /// The id a completion must carry to end this wait.
+    pub fn id(&self) -> WaitId {
+        self.id
+    }
+
     /// The label shown in the footer, for example "Loading nation".
     pub fn label(&self) -> &str {
         &self.label
@@ -149,9 +164,29 @@ impl WaitState {
         self.cancel_requested
     }
 
-    /// True when the shared flag is set.
+    /// True when the shared token is cancelled.
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
+        self.cancel.is_cancelled()
+    }
+}
+
+/// A started wait: the id to match against the worker's completion, and the
+/// cancellation token to hand to the worker.
+#[derive(Debug, Clone)]
+pub struct WaitHandle {
+    id: WaitId,
+    cancel: CancellationToken,
+}
+
+impl WaitHandle {
+    /// The wait id, also recorded in `WaitState::id`.
+    pub fn id(&self) -> WaitId {
+        self.id
+    }
+
+    /// The token the worker checks. Set with `request_cancel_wait` or Esc.
+    pub fn cancel(&self) -> &CancellationToken {
+        &self.cancel
     }
 }
 
@@ -245,17 +280,20 @@ impl App {
         self.status = None;
     }
 
-    /// Begin a wait. Returns the cancellation flag to hand to the worker.
-    /// A new wait replaces any previous one; the caller owns reporting the
-    /// old worker's completion, and holds at most one wait at a time.
-    pub fn begin_wait(&mut self, label: impl Into<String>) -> Arc<AtomicBool> {
-        let cancel = Arc::new(AtomicBool::new(false));
+    /// Begin a wait. The returned handle carries the id the worker's
+    /// completion must report and the token the worker checks. A new wait
+    /// replaces any previous one; the caller holds at most one wait at a
+    /// time and starts at most one job for it.
+    pub fn begin_wait(&mut self, label: impl Into<String>) -> WaitHandle {
+        let id = WaitId::next();
+        let cancel = CancellationToken::new();
         self.wait = Some(WaitState {
+            id,
             label: label.into(),
-            cancel: Arc::clone(&cancel),
+            cancel: cancel.clone(),
             cancel_requested: false,
         });
-        cancel
+        WaitHandle { id, cancel }
     }
 
     /// Request cancellation of the current wait. Returns true when a wait
@@ -264,7 +302,7 @@ impl App {
     pub fn request_cancel_wait(&mut self) -> bool {
         match &mut self.wait {
             Some(wait) => {
-                wait.cancel.store(true, Ordering::SeqCst);
+                wait.cancel.cancel();
                 wait.cancel_requested = true;
                 true
             }
@@ -272,11 +310,19 @@ impl App {
         }
     }
 
-    /// End the current wait. Called when the worker reports completion,
-    /// success or failure. A completion arriving with no wait recorded is
-    /// ignored.
-    pub fn finish_wait(&mut self) {
-        self.wait = None;
+    /// End the current wait, when the worker reports completion, success or
+    /// failure. Returns true when the id matched the current wait and the
+    /// wait was cleared. False when no wait is recorded or the id belongs
+    /// to a wait that was already replaced, in which case the completion is
+    /// ignored: a stale worker cannot end a newer wait.
+    pub fn finish_wait(&mut self, id: WaitId) -> bool {
+        match &self.wait {
+            Some(wait) if wait.id == id => {
+                self.wait = None;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Handle one action and return the effect for the runner.
@@ -312,7 +358,22 @@ impl App {
                 Effect::None
             }
             Action::AnswerUpdates(enabled) => self.answer_updates(enabled),
+            Action::CheckVersion => self.start_version_check(),
         }
+    }
+
+    /// Allow a version check only from a navigable screen and only when no
+    /// request is already running. One job at a time keeps the footer and
+    /// the cancellation token unambiguous.
+    fn start_version_check(&mut self) -> Effect {
+        if self.screen.nav_index().is_none() {
+            return Effect::None;
+        }
+        if self.wait.is_some() {
+            self.set_status("A request is already running. Wait for it to finish.");
+            return Effect::None;
+        }
+        Effect::CheckVersion
     }
 
     fn handle_back(&mut self) -> Effect {
@@ -463,11 +524,14 @@ mod tests {
     #[test]
     fn wait_lifecycle_and_cancellation() {
         let mut app = app_with_updates(Some(false));
-        let flag = app.begin_wait("Loading nation");
+        let handle = app.begin_wait("Loading nation");
         assert!(app.is_waiting());
-        assert!(!flag.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!handle.cancel().is_cancelled());
         match app.wait() {
-            Some(wait) => assert_eq!(wait.label(), "Loading nation"),
+            Some(wait) => {
+                assert_eq!(wait.label(), "Loading nation");
+                assert_eq!(wait.id(), handle.id());
+            }
             None => panic!("wait must be recorded"),
         }
 
@@ -479,12 +543,61 @@ mod tests {
             Some(wait) => assert!(wait.cancel_requested() && wait.is_cancelled()),
             None => panic!("wait must stay until the worker reports"),
         }
-        assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(handle.cancel().is_cancelled());
 
         // The worker reports completion, then Back is free again.
-        app.finish_wait();
+        assert!(app.finish_wait(handle.id()));
         assert!(!app.is_waiting());
         app.handle(Action::Back);
         assert_eq!(app.screen(), Screen::Nation);
+    }
+
+    #[test]
+    fn completion_for_a_replaced_wait_is_ignored() {
+        let mut app = app_with_updates(Some(false));
+        let first = app.begin_wait("Loading nation");
+        let second = app.begin_wait("Loading region");
+        assert_ne!(first.id(), second.id());
+        // The first worker reports after its wait was replaced.
+        assert!(!app.finish_wait(first.id()));
+        assert!(app.is_waiting());
+        match app.wait() {
+            Some(wait) => assert_eq!(wait.id(), second.id()),
+            None => panic!("the newer wait must still be recorded"),
+        }
+        // A completion with no wait recorded is ignored too.
+        assert!(app.finish_wait(second.id()));
+        assert!(!app.finish_wait(second.id()));
+        assert!(!app.is_waiting());
+    }
+
+    #[test]
+    fn version_check_is_requested_only_when_idle_on_a_navigable_screen() {
+        let mut app = app_with_updates(Some(false));
+        assert_eq!(app.handle(Action::CheckVersion), Effect::CheckVersion);
+
+        // The prompt defers to Home; Help is not a place to start requests.
+        app.handle(Action::OpenHelp);
+        assert_eq!(app.handle(Action::CheckVersion), Effect::None);
+        app.handle(Action::Back);
+
+        // A running wait refuses a second request.
+        let wait = app.begin_wait("Checking API version");
+        assert_eq!(app.handle(Action::CheckVersion), Effect::None);
+        match app.status() {
+            Some(status) => {
+                assert!(!status.is_error);
+                assert!(status.text.contains("already running"), "{}", status.text);
+            }
+            None => panic!("a refusing request must explain itself"),
+        }
+        assert!(app.finish_wait(wait.id()));
+    }
+
+    #[test]
+    fn first_launch_prompt_does_not_start_requests() {
+        let mut app = app_with_updates(None);
+        assert_eq!(app.screen(), Screen::FirstLaunch);
+        assert_eq!(app.handle(Action::CheckVersion), Effect::None);
     }
 }
