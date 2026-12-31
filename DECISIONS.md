@@ -331,3 +331,10 @@ Decision: Complete M2 as scoped (HTTP layer, User-Agent, rate limiter, backoff, 
 Alternatives considered: Split M2 so the cache or auth helpers land in a follow-up item. Choose a default license to close the MASTER.md Open item. Implement SSE in the transport now.
 Reason: AGENTS.md allows a split only when a milestone is too large for one session, and every M2 item was completable and testable here. Choosing a license for the user would reopen a decision MASTER.md reserves to the user. SSE is a streaming concern with its own endpoint semantics in M4, and the request/response transport trait does not block adding it later.
 Outcome: M2 is checked off in MASTER.md. Deferred items are recorded in HANDOFF.md open questions. M3 is the next milestone and was not started.
+
+## 2026-12-31: Failed attempt: askpass helper syntax on the first M2 push, and the M2 CI result
+
+Decision: Record that the first push attempt in this session failed locally because the `GIT_ASKPASS` helper script had a shell syntax error (an unquoted space in a case pattern). Nothing was sent to the remote.
+Alternatives considered: Retry the same helper. Put the token in the push URL (rejected, see the clone entries above).
+Reason: The helper is the sanctioned way to push without a credential in the URL or remote config, so it was fixed rather than bypassed. The rewritten helper matches the username prompt with a bracket pattern and no spaces, and was checked with `sh -n` before use.
+Outcome: The push then succeeded (`7333389..5e0540b`) and the helper was deleted. CI run 53000305666 on the M2 code commit 5e0540b passed every step: format check, clippy with `-D warnings`, and tests on the pinned Rust 1.85.1 toolchain. HANDOFF.md records this run.
