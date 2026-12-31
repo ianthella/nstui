@@ -1,0 +1,139 @@
+# nstui: master
+
+Reference for the project. Keep it current. Agents update it when facts change.
+
+## Purpose
+
+nstui is a native terminal client for NationStates. It covers the official API, the unofficial endpoints, and the internal endpoints the website uses. It lets users read and act on their nation from the terminal.
+
+## Target
+
+- Windows 10 and later.
+- Single binary.
+- Native Rust.
+- Mouse and color support.
+- Direct interface. No personality in app text.
+
+## Principles
+
+Type-strict, battle-tested, modular, scalable, optimized, minimal dependencies, secure, direct.
+
+## Decided
+
+These were decided by the user. Do not reopen them without asking.
+
+- Name: nstui.
+- Language: Rust.
+- Platform: Windows 10 and later only.
+- Binary: one executable.
+- Release channel: stable only.
+- Updates: off by default. First launch asks the user to enable them.
+- Update check: on launch only.
+- Update method: rename running exe to `.old`, place new exe, launch new, exit old.
+- State restore after update: none.
+- Code signing: none. SHA256 checksum verification is used.
+- Release builds: GitHub Actions, triggered by version tags.
+- Dependencies: write small helpers by hand. Use established libraries for large, hard problems.
+- Scope: read and act on the user's nation, not only read.
+
+## Open
+
+- License: not chosen.
+- TUI crates: not chosen. Agent decides and logs in DECISIONS.md.
+- Config file location and format: not chosen. Agent decides and logs.
+
+## Milestones
+
+- [x] M0: API inventory. Read the official NationStates API docs. Find unofficial and internal endpoints. Fill in the API inventory below with method, source, auth, rate limit, status, and last verified date.
+- [ ] M1: Project skeleton. Cargo project, module layout, format and lint config, release profile, fast CI checks on push. Record build and test commands in HANDOFF.md.
+- [ ] M2: Core client. HTTP layer, User-Agent, rate limiter, backoff, caching, typed errors, fixture-based tests.
+- [ ] M3: TUI shell. Terminal setup and restore, event loop, mouse, colors, navigation, config file, first-launch prompt for updates.
+- [ ] M4: Official endpoints. Implement by area. Split into items as needed and record the split.
+- [ ] M5: Unofficial and internal endpoints. Each in its own module with source note and last verified date.
+- [ ] M6: Update feature. Check on launch, SHA256 verification, swap flow, `.old` cleanup.
+- [ ] M7: Release workflow. Tag-triggered Windows build, checksum publish, release notes.
+- [ ] M8: Hardening. Review for security and failure modes. Fuzz parsers. Performance pass with recorded measurements. Binary size check.
+
+Agents may split a milestone into items. Record the split here and in DECISIONS.md.
+
+## API inventory
+
+One row per endpoint or endpoint group. Sources used in M0: the official API documentation at https://www.nationstates.net/pages/api.html (read in full on 2026-12-31) with live smoke tests the same day; anonymous fetches of site HTML in 2026-12-31; first-party JS (ns.compat_v1798615137.js and activity.compat_v1795759865.js) fetched the same day; and public tool source for two endpoints (esfalsa/applesauce and the NationStates mass endorsing userscript for /cgi-bin/endorse.cgi, the dithpri/RCES deck userscript for the junkcard path). Type is one of: official (documented API), unofficial (browser-facing site pages and forms), internal (website AJAX and CGI endpoints, usually session and token dependent).
+
+| Endpoint | Type | Source | Auth | Rate limit | Status | Last verified |
+|---|---|---|---|---|---|---|
+| GET /cgi-bin/api.cgi?a=version and a=useragent | official | Official API docs; live smoke test | None. Informative User-Agent required | Header-driven API bucket (see Requirements) | Documented; smoke tested (version returned 13, useragent echoed the sent value) | 2026-12-31 |
+| GET /cgi-bin/api.cgi?nation=(name) standard, and public shards via q=(shard)+... | official | Official API docs; live smoke test of representative shards | None. Informative User-Agent required | Header-driven API bucket | Documented; representative shards smoke tested. Full shard list is in the official docs | 2026-12-31 |
+| Nation private shards via q=dossier, issues, issuesummary, nextissue, nextissuetime, notices, packs, ping, rdossier, unread | official | Official API docs | HTTPS plus X-Pin, X-Password, or X-Autologin | Header-driven API bucket | Documented; not smoke tested (no credentials in M0) | 2026-12-31 |
+| Nation private command c=issue with issue=(n) and option=(n), dismiss with option=-1 | official | Official API docs | HTTPS plus X-Pin, X-Password, or X-Autologin | Header-driven API bucket | Documented; not smoke tested | 2026-12-31 |
+| Nation private commands c=gaadopt, giftcard, junkcard, dispatch, rmbpost using mode=prepare then mode=execute with token (BETA) | official | Official API docs | HTTPS plus X-Pin, X-Password, or X-Autologin | Header-driven API bucket | Documented; not smoke tested. BETA, subject to change | 2026-12-31 |
+| GET /cgi-bin/api.cgi?region=(name) standard, and shards via q=(shard)+... (census, delegate, dispatches, embassies, factbook, flag, happenings, history, messages, officers, poll, power, tags, and others) | official | Official API docs; live smoke test of representative shards | None. Informative User-Agent required | Header-driven API bucket | Documented; representative shards smoke tested | 2026-12-31 |
+| GET /cgi-bin/api.cgi?q=(shard)+... world shards (banner, census, dispatchlist, factions, featuredregion, happenings, lasteventid, nations, newnations, numnations, numregions, poll, regions, regionsbytag, tgqueue, and others) | official | Official API docs; live smoke test (numnations, numregions) | None. Informative User-Agent required | Header-driven API bucket. Do not rapidly poll happenings; use SSE | Documented; representative shards smoke tested | 2026-12-31 |
+| GET /cgi-bin/api.cgi?wa=0, 1, 2, or 3 with shards (counts, members, delegates, happenings, proposals, resolution, voters, and others) | official | Official API docs; live smoke test of counts | None. Informative User-Agent required | Header-driven API bucket | Documented; representative shards smoke tested. wa=3 GA, wa=2 SC, wa=1 Legacy, wa=0 cross-council lookup | 2026-12-31 |
+| GET /api/(bucket)+... Server-Sent Events stream, optional nation:(name) or region:(name) filter, buckets include law, change, dispatch, rmb, embassy, eject, admin, move, founding, cte, vote, resolution, member, endo, all | official | Official API docs | None. Informative User-Agent required | 20 concurrent connections per IP. Global limit unpublished, 429 when exceeded. Initial request has no normal bucket cost per docs | Documented; not connected in M0 | 2026-12-31 |
+| /cgi-bin/api.cgi?a=sendTG with client, tgid, key, and to parameters | official | Official API docs | Region Client Key held by an officer with Communications authority. One active key per region, secret | Recruitment 1 per 180s. Non-recruitment 1 per 30s. Failures return X-Retry-After | Documented; not smoke tested. Sending telegrams through the regular Telegrams page with a script is a violation | 2026-12-31 |
+| Verification: site page page=verify_login, then /cgi-bin/api.cgi?a=verify with nation and checksum, optional shared token and q shards | official | Official API docs | Nation visits the site page. Grants no control of the nation | Header-driven API bucket for the api.cgi call | Documented; not smoke tested | 2026-12-31 |
+| Daily dumps: /pages/nations.xml.gz, /pages/regions.xml.gz, and card dump /archive/other/cardlist_S(season).xml.gz | official | Official API docs | None | At most daily. Use If-Modified-Since and Last-Modified | Documented; headers not tested in M0 | 2026-12-31 |
+| Trading Cards API shards q=card+info with cardid and season, and q=cards+deck, info, asksbids, collections, collection, auctions, trades (BETA) | official | Official API docs; live smoke test (card info and deck returned XML) | None for the tested public shards. Informative User-Agent required | Header-driven API bucket | Documented; representative shards smoke tested. Card actions are commands, listed above | 2026-12-31 |
+| POST / login form (logging_in=1, nation, password, optional autologin=yes) and GET /page=login | unofficial | Site HTML fetched 2026-12-31 | Own nation password for login. Gated pages post back with target and target_parameters fields | Script Rules: automatic requests 10 per minute max. Manual login is a site action, not a script action | Observed anonymously. Cookie behavior after login not tested | 2026-12-31 |
+| GET /nation=(name) plus detail=factbook, policies, people, government, economy, rank, trend, with optional censusid | unofficial | Site HTML fetched 2026-12-31 | None to view | Script Rules automatic limit applies to tools | Observed anonymously | 2026-12-31 |
+| GET /region=(name) plus subroutes for RMB, activity, history, rank, maps, and census | unofficial | Site HTML fetched 2026-12-31 | None to view | Script Rules automatic limit applies to tools | Observed anonymously | 2026-12-31 |
+| GET /page=region_admin/region=(name), /page=region_history/region=(name), /page=region_rank/region=(name), /page=maps/region=(name), /page=display_region_rmb/region=(name) | unofficial | Site HTML fetched 2026-12-31 | region_admin is public to view. Control actions need an officer session | Script Rules automatic limit to view. Officer actions are restricted actions | Observed anonymously. Logged-out region_admin shows no action forms | 2026-12-31 |
+| GET /page=region_control/region=(name) | unofficial | Site HTML fetched 2026-12-31 | Logged-in officer session required | Restricted actions once logged in | Anonymous fetch returned a login shell only. Authenticated actions unverified | 2026-12-31 |
+| GET /page=un, /page=ga, /page=sc, /page=wasec, /page=list_un, /page=wa_compliance, /page=UN_proposal/council=(n), /page=WA_past_resolutions/council=(n), /page=WA_past_resolution/id=(n)/council=(n) | unofficial | Site HTML fetched 2026-12-31 | None to view. Voting and joining need a session | Script Rules automatic limit to view. Votes and WA actions are restricted or prohibited per Script Rules once logged in | Observed anonymously for the main pages | 2026-12-31 |
+| GET /page=activity/view=(scope)/filter=(filter) | unofficial | Site HTML fetched 2026-12-31 | None to view the public views | Script Rules automatic limit applies to tools | Observed anonymously | 2026-12-31 |
+| GET /page=list_nations, /page=list_regions, /page=list_entities with censusid, optional region, mode=g, and start paging | unofficial | Site HTML fetched 2026-12-31 | None to view | Script Rules automatic limit applies to tools | Observed anonymously | 2026-12-31 |
+| GET /page=dispatches with category and subcategory, /page=dispatch/id=(n), GET /page=dispatch_search with the dsearch form fields | unofficial | Site HTML fetched 2026-12-31 | None to view and search | Script Rules automatic limit applies to tools | Observed anonymously | 2026-12-31 |
+| GET /page=deck/nation=(name), /page=deck/card=(id)/season=(n), market, auctions, collections, and trades views with filters | unofficial | Site HTML fetched 2026-12-31 | None to view. Card actions need the owner session | Script Rules automatic limit to view. Any Trading Card action is restricted | Observed anonymously (public deck page). Action forms need a session | 2026-12-31 |
+| POST /page=dossier with nation and chk fields | unofficial | Site HTML fetched 2026-12-31 | Session cookie. Anonymous fetch posts to a login gated flow | Script Rules limits apply. Confirm classification before implementation | Form observed anonymously. Logged-in behavior unverified | 2026-12-31 |
+| GET /page=telegrams, /page=settings, /page=change_region, /page=UN_status | unofficial | Site HTML fetched 2026-12-31 | Logged-in session required | Sending a telegram via these pages is prohibited. Region moves are restricted | Anonymous fetches returned login shells or empty action shells only. Authenticated forms unverified | 2026-12-31 |
+| GET /page=faq, /page=news, /page=about, /page=privacy, /page=legal, /page=store, /page=forgot_password, /page=create_nation | unofficial | Site HTML and site links observed 2026-12-31 | None to view most pages. Account actions need a session | Script Rules automatic limit applies to tools. Scripting nation creation is prohibited | Observed as linked public pages. Not individually fetched in M0 | 2026-12-31 |
+| POST or GET /cgi-bin/endorse.cgi with nation=(target), localid=(token), action=endorse | internal | Public tool source 2026-12-31 (Applesauce logic.js, mass endorsing userscript). Form action is on the logged-in nation page | Logged-in WA nation session plus localid token. Both nations must be WA members in the same region | Script Rules: endorsements are restricted. One deliberate request at a time, wait for the complete response | Observed in public tool source; not executed. An unendorse action value was not verified | 2026-12-31 |
+| GET /cgi-bin/ajax.cgi?n=y and a=ac with mode and name parameters (mention autocomplete, JSON) | internal | First-party JS fetched 2026-12-31 | Session cookie where the page requires login, otherwise public | Not published. Apply Script Rules limits until verified | Observed in source; not executed | 2026-12-31 |
+| POST /cgi-bin/upload.cgi (banner upload form action set in JS) | internal | First-party JS fetched 2026-12-31 | Logged-in session | Not published. Own-nation change, confirm before implementation | Observed in source; not executed | 2026-12-31 |
+| POST /page=ajax2/a=tgpreview (optional mass=1, recruit=(n)), POST /page=ajax2/a=preview/format=2, POST /page=ajax/a=rcontrolpreview, POST /page=ajax2/a=rmbpreview, each with a message field | internal | First-party JS fetched 2026-12-31 | Session cookie and page tokens where present | Not published. Apply Script Rules limits until verified | Observed in source; not executed | 2026-12-31 |
+| GET /page=ajax/a=rmb/region=(name)/offset=(n), GET /page=ajax2/a=rmbquote/postid=(n) | internal | First-party JS fetched 2026-12-31 | Session cookie where the region RMB requires it | Not published. Apply Script Rules limits until verified | Observed in source; not executed | 2026-12-31 |
+| POST /page=ajax3/a=rmblike or rmbunlike/postid=(n). POST /page=ajax3/a=(action)/region=(name)/postid=(n) with actions rmbsuppress, rmbunsuppress, rmbmod-suppress, rmbdelete, rmbmoddelete | internal | First-party JS fetched 2026-12-31 | Logged-in session plus localid token added by ajax3Request when the page supplies one | Script Rules: posting and suppression actions are restricted. Manual only, one at a time | Observed in source; not executed | 2026-12-31 |
+| GET /page=ajax2/a=reports with optional view, filter, beforeid. GET /page=ajax5/a=self, region, spitdossier, or rdossier for SSE target resolution | internal | First-party JS fetched 2026-12-31 | Session cookie. Activity JS builds SSE URLs from these responses | Not published. Loading report-style pages can be restricted. Confirm before implementation | Observed in source; not executed | 2026-12-31 |
+| GET /page=ajax2/a=dispatches with optional category, subcategory, sort. GET /page=ajax2/a=checknationname/name=(name)/, genrandomnames, pl/pl=(text), showpoll/p=(n)/s=(n), whois/nation=(name)/format=2, refresh/nation=(name). POST /page=ajax2/a=asform_refresh with asform_tokens | internal | First-party JS fetched 2026-12-31 | Session cookie and asform tokens where the page supplies them | Not published. Apply Script Rules automatic limit until verified | Observed in source; not executed | 2026-12-31 |
+| GET /page=ajax5/a=notices, GET /page=ajax5/a=spitdossier with optional dtype=1, GET /page=panel/template-overall=none, GET /page=blank/template-overall=none/ping=1 | internal | First-party JS fetched 2026-12-31 | Logged-in session | Not published. Apply Script Rules limits until verified | Observed in source; not executed | 2026-12-31 |
+| GET with parameters /page=ajax (census and trend chart data built from stats and scope parameter lists in JS) | internal | First-party JS fetched 2026-12-31 | None observed in the call pattern | Not published. Apply Script Rules automatic limit until verified | Observed in source; purpose to confirm in M5. Not executed | 2026-12-31 |
+| POST /page=ajax3/a=markread/tgid=(ids)/chk=(token), POST /page=ajax3/a=tgmove/tgid=(id)/dest=(folder)/chk=(token). GET /page=ajax5/a=addrecip?toline=(text), GET /page=ajax5/a=masstgreport/tgid=(n) with optional tgcat=recruit, GET /page=ajax5/a=tgreportexpand/tgid=(n)/code=(n) | internal | First-party JS fetched 2026-12-31 | Logged-in session plus chk token where present | Not published. Apply Script Rules limits until verified | Observed in source; not executed. Sending telegrams stays on the Telegrams API | 2026-12-31 |
+| GET /page=ajax2/a=cardauction/cardid=(n)/season=(n)/t=(n). POST /page=ajax3/a=junkcard/card=(n)/season=(n) with localid | internal | First-party JS fetched 2026-12-31. Junkcard path also confirmed in the RCES deck userscript | Logged-in session plus localid for junkcard | Script Rules: any Trading Card action is restricted. Manual only, one at a time | Observed in source; not executed | 2026-12-31 |
+| POST /page=ajax3/a=setendo/id=(n)/v=-1, 0, or 1 (dispatch endorsement). POST /page=ajax3/a=finalize_challenge/gid=(n). POST /page=ajax3/a=gensec-vote with localid, id, gensec-vote, optional reason | internal | First-party JS fetched 2026-12-31 | Logged-in session plus localid where present | Not published. Confirm Script Rules classification (restricted vs non-restricted) before implementation | Observed in source; not executed | 2026-12-31 |
+
+## Requirements confirmed from docs
+
+Confirmed in M0 on 2026-12-31 from the official API documentation, with live smoke tests the same day.
+
+- User-Agent requirement: a custom informative User-Agent is mandatory on API requests. Requests without one return 403. The User-Agent must identify the tool. nstui must identify itself and the using nation. The exact string format is set in M2. The script= URL parameter is only a fallback for tools that cannot set a User-Agent (for example browser extensions). Live test: a=useragent echoed the sent User-Agent, and a=version returned API version 13.
+- Official API rate limit: 50 requests per 30 second flush bucket, observed in the ratelimit-limit: 50 and ratelimit-policy: 50;w=30 response headers on 2026-12-31. Do not hardcode the limit. Read RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset headers and honor Retry-After when blocked. Many shards in one request still count as one request. Repeated hits can trigger a lockout of 15 minutes or more. Back off on 429 and on server errors. Never retry in a tight loop.
+- Official API auth: private shards and commands require HTTPS plus X-Pin, X-Password, or X-Autologin. Successful authentication returns X-Pin. Reuse the X-Pin for bursts of requests because rapid password or autologin logins return 409. A new login invalidates the previous session.
+- API versioning: pin requests with the v parameter. Only the two most recent versions are supported. Current documented and live version on 2026-12-31 is 13. Recheck before M2 and M4.
+- HTML site Script Rules (non-API tools only, read in full in M0): prefer the API. Where the API covers a feature, HTML targeting of that feature is forbidden. Tools must identify themselves by User-Agent if possible, otherwise by the script= parameter. User-initiated HTML requests must add userclick with a Unix timestamp. Automatic HTML requests are limited to 10 per minute (1 per 6 seconds). Manual requests are one deliberate click per request, with no queuing or delaying, and the next request waits for the complete response including redirects (simultaneity rule).
+- Script Rules prohibited actions (never through HTML, manual or automatic, and no tool assistance): creating a nation, answering or dismissing an issue, sending a telegram. Use the official API for issues and telegrams.
+- Script Rules restricted actions (manual only, one request at a time): posting messages, suppression actions, region moves, endorsements, bans and ejects, anything that generates a Happenings line in a region, the WA, or other nations, forum requests as the logged-in user, any Trading Card action, special-event mini-game commands, and loading the Reports page. Confirm the classification of each internal endpoint in the inventory before any implementation.
+- Open questions carried forward: authenticated form fields for region control, settings, telegrams, change region, and UN status are unverified because no test session was available in M0. Internal endpoint rate limits are not published by the site. Whether /cgi-bin/endorse.cgi accepts an action value other than endorse is unverified.
+
+## Architecture
+
+To be defined in M1. Proposed starting layout, which the agent may revise and log:
+
+- `src/main.rs`: entry point, startup, shutdown.
+- `src/app/`: application state and event handling.
+- `src/ui/`: rendering and input.
+- `src/api/official/`: official endpoints.
+- `src/api/unofficial/`: unofficial endpoints.
+- `src/api/internal/`: internal endpoints.
+- `src/http/`: client, User-Agent, rate limiting, backoff, caching.
+- `src/config/`: config file load and save.
+- `src/update/`: update check, download, verification, swap.
+- `tests/fixtures/`: recorded responses for tests.
+
+## Benchmarks
+
+None yet. Record measurements with the method used.
+
+## Binary size
+
+None yet. Record at each release.
