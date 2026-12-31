@@ -12,7 +12,7 @@ M0 and M1 are complete. The API inventory is in MASTER.md. The project skeleton 
 
 M2: Core client. HTTP layer, User-Agent, rate limiter, backoff, caching, typed errors, fixture-based tests. See MASTER.md.
 
-Before starting M2, confirm the first CI run on push is green (see Blockers). Recheck the official API version (currently 13) and the User-Agent format rule, as MASTER.md asks.
+Before starting M2, confirm the latest CI run on push is green. Recheck the official API version (currently 13) and the User-Agent format rule, as MASTER.md asks.
 
 ## In progress
 
@@ -22,12 +22,11 @@ Nothing.
 
 None that stop M2.
 
-Open verification item: rustfmt and clippy cannot run in this sandbox (see DECISIONS.md, 2026-12-31, "rustfmt and clippy from the static dist tarballs"). The format check and clippy are configured in CI (.github/workflows/ci.yml) and run on push. Their results are unverified until the first CI run. The next session must check that run first. If it fails on format or clippy, fix the failures before any M2 work.
+Format and lint gate: verified by CI. The first run on commit f3169c7 (run 52994413822) passed all steps: format check, clippy with -D warnings, and tests. rustfmt and clippy still cannot run in this sandbox (see DECISIONS.md, 2026-12-31, "rustfmt and clippy from the static dist tarballs"), so CI is the only lint gate. Check the CI result after every push.
 
 ## Open questions
 
 - License: not chosen (MASTER.md, Open). The user must choose. No LICENSE file exists.
-- Whether GitHub Actions is enabled for ianthella/nstui and whether the first push run passed. M1 did not confirm this.
 - No authenticated NationStates session was available in M0 or M1. Login-gated form fields (region control, settings, telegrams, change region, UN status) are unverified. Internal endpoint rate limits are unpublished.
 - Exact User-Agent string format is set in M2. It must identify nstui and the using nation.
 - Credential storage for X-Pin and autologin is decided in M2 and logged then. Passwords and PINs are not stored in the config file.
@@ -44,7 +43,7 @@ Toolchain: Rust 1.85.1 (CI pin). Locally the sandbox has rustc and cargo 1.85.1 
 - Format check (CI): `cargo fmt --all -- --check`
 - Lint (CI, warnings are errors): `cargo clippy --all-targets --locked -- -D warnings`
 
-Local status on 2026-12-31: build, test, and release build pass with no warnings. Format check and clippy are not run locally (see Blockers).
+Local status on 2026-12-31: build, test, and release build pass with no warnings. Format check and clippy are not run locally. CI runs both and passed on f3169c7.
 
 Cargo.lock is committed. Use --locked everywhere. A missing or stale lock file must fail the build.
 

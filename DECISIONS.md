@@ -212,3 +212,10 @@ Decision: Do not choose a license in M1.
 Alternatives considered: Pick MIT or Apache-2.0 as the default for the skeleton.
 Reason: The license controls how others may use the code. It is the user's decision, and MASTER.md lists it as not chosen. AGENTS.md says to ask the user about decided items, and this item is not decided.
 Outcome: No LICENSE file exists. HANDOFF.md asks the user to choose.
+
+## 2026-12-31: First CI run result for M1
+
+Decision: Record that the first push CI run (commit f3169c7, run 52994413822) passed every step, including cargo fmt --all -- --check and cargo clippy --all-targets --locked -- -D warnings.
+Alternatives considered: Leave the format and lint gate marked unverified in HANDOFF.md until a later session checks it.
+Reason: The sandbox cannot run rustfmt or clippy, so the CI run is the only check of formatting and lint. The run is recorded here so that later sessions can rely on it and skip the same check.
+Outcome: HANDOFF.md now lists the gate as verified by CI on f3169c7. The CI workflow is confirmed to run on push and to use the pinned toolchain.
