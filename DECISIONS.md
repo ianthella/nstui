@@ -638,3 +638,78 @@ Decision: Record the push and the CI result for the M4.3 code commit `386882b`.
 Alternatives considered: Leave the failed push attempt out of the record. Push with the token in the URL (rejected, see the clone and push entries above).
 Reason: HANDOFF.md requires the CI result after every push, and AGENTS.md requires every failed attempt to be recorded so later sessions skip the dead end.
 Outcome: The first push attempt failed locally with `fatal: Could not read from remote repository` and an ssh error `Could not resolve hostname head`, because `git push HEAD:main` without a remote name makes git parse `HEAD:main` as an scp-style remote with host `HEAD`. Nothing was sent to the remote. The retry `git push origin HEAD:main` succeeded (`f80d2e1..386882b`). The `GIT_ASKPASS` helper was syntax-checked, deleted after use, and `.git/config` was checked for the token afterwards (none). CI run 53063357001 on `main` for `386882b` completed with success: checkout, toolchain 1.85.1, cache, format check, clippy, and tests all passed. Later sessions: push `git push origin HEAD:main`.
+
+## 2027-01-01: Failed attempt: clone embedded the token in the git remote, again
+
+Decision: Record that this session repeated the clone mistake: the clone command put the uploaded token inside the HTTPS URL, so git wrote it into `.git/config` as the origin URL.
+Alternatives considered: Leave the URL because the clone is local to the sandbox. Delete and reclone silently.
+Reason: The rule in HANDOFF.md and the earlier entries applies every session. The sandbox snapshot includes `/home/user`, so `.git/config` would have persisted the token. The token was not in the initial shell environment, so it was sourced from `/home/user/uploads/ghToken.env.txt` into command environments only, and that file was tightened to mode 600.
+Outcome: `origin` was reset to `https://github.com/ianthella/nstui.git` at once, and a grep of `.git/config` confirmed no token remains. The token was not printed and not committed. Pushes use the `GIT_ASKPASS` helper with the token read from the uploaded env file into the command environment only. Next session: the repository is public, so clone with the plain public URL and authenticate only when pushing.
+
+## 2027-01-01: M4.3a scope: Region and World screens with a typed worker payload
+
+Decision: Complete M4.3a as the typed worker payload, the region and world jobs, and the Region and World screens rendering the M4.3 summaries. Each screen load is one public request on the one wait the shell allows. No happenings screen, no regionsbytag picker, and no authenticated call in this item.
+Alternatives considered: Load happenings as a second request inside the region or world job. Add a regionsbytag list to the World screen. Widen the shell to several concurrent requests.
+Reason: The one-request-per-screen shape is the rule HANDOFF.md already set for M4.3a, and the single-wait rule keeps the footer and the cancellation token unambiguous (M4.2). Happenings are a long scrollable list and the shell has no scrolling state yet, and regionsbytag needs a tag input model of its own. Both can be decided when a screen exists that turns their data into a list the user can move through. Loading them now would spend requests on data no screen can fully show.
+Outcome: MASTER.md checks M4.3a. The happenings and regionsbytag parsers still have no screen. M4.4 was not started.
+
+## 2027-01-01: M4.3a region selection: typed name in the Region screen, featured region from World
+
+Decision: Decide the open Region screen input question. The primary input is a region name typed by the user in the Region screen: `e` opens the input with the current name kept for editing in place, typing edits it, Ctrl+U clears it, Enter validates it through `RegionName` and loads it, and Esc cancels entry without loading. `r` or Enter on the Region screen reloads the selected region. The secondary input is the World screen: `g` on a loaded world summary makes its featured region the target, switches to the Region screen, and loads it. A loaded summary also sets the target, so reloads repeat the same region.
+Alternatives considered: The configured nation's region as the default. A new `region=` key in the config file. Featured region only. A regionsbytag list picker on the World screen.
+Reason: Typing a name works with no nation configured (none is configured in this sandbox), needs no config schema change, and matches the screen's purpose of browsing any region, not only the user's own. Deriving the configured nation's region needs a nation summary request before the region request (two requests on one wait), cannot be verified live here, and is recorded as a possible future default instead. A config file key hides selection in a file the app never shows, and the World jump could not set it without writing config on the user's behalf. The featured region alone is an arbitrary daily pick, and a regionsbytag picker needs tag typing plus list selection that the shell does not have.
+Outcome: `App` holds `region_target`, `region_input`, and the editing flag, with the submit, clear, cancel, reload, and featured-jump transitions covered by unit tests. Invalid names stay in the input with an error that names the next step. MASTER.md Open records the decision.
+
+## 2027-01-01: M4.3a typed worker payload: OfficialPayload in the jobs module
+
+Decision: Replace the status-line payload with `OfficialPayload` in `src/api/official/jobs.rs`: `StatusLine(String)` for the version check, `Region(RegionSummary)`, and `World(WorldSummary)`. The worker stays generic over the payload type. `ui::apply_completion` stores a summary through `App::set_region` or `App::set_world` and sets the footer line from the same completion, so a screen never parses display text back into data.
+Alternatives considered: Define the payload in `src/worker` (rejected: the worker module is documented as having no HTTP knowledge). Define it in `src/app` (rejected: the app would depend on the jobs and HTTP layers for a transport type). Keep the payload a string and format summaries into text inside the jobs (rejected: screens would render pre-formatted text, and the structured fields could not be tested or reused). One worker per screen type (rejected: several workers and channels for a shell that runs one wait at a time).
+Reason: `jobs` is already the only place where the UI layer meets the HTTP client, and it already constructs the parsed summaries. The app holding plain summary values keeps its no-I/O rule, and the runner remains the only code that translates a completion into app state.
+Outcome: `Worker<OfficialPayload>` replaces `Worker<StatusLine>` in the runner. The version check behavior is unchanged (its job now wraps the line in `OfficialPayload::StatusLine`). Worker and client tests that used `Worker<String>` outside the completion path are unchanged.
+
+## 2027-01-01: M4.3a region and world jobs: one shared-client request each
+
+Decision: Add `region_job` and `world_job` in `jobs.rs`. Each checks the cancellation token first, builds its URL with `region_summary_url` or `world_summary_url` (the M4.3 summary shard lists through `ShardList` and `shard_url`), fetches through the shared `OfficialClient` with `with_client` and `execute_cancellable`, and parses with `parse_region_summary` or `parse_world_summary`. Cancellation stays its own outcome, HTTP failures read "region load failed: ..." or "world load failed: ...", and parse failures read "... response not understood: .... The API may have changed."
+Alternatives considered: A new client per job (rejected in M4.2: it would forget the rate limiter and cache state). The blocking `execute` (rejected: Esc could not cancel during waits). Fetching happenings in the same job (rejected in the scope entry above).
+Reason: The shared client is the only way the header-driven rate limit survives between requests, which AGENTS.md requires to be enforced in code. One request per screen keeps the M4.2 wait model intact.
+Outcome: No new dependency. A shared `fetch_text` helper carries the execute and error mapping for both jobs, returning a small `FetchFailure` enum (see the clippy entry below for why it is not `JobOutcome`).
+
+## 2027-01-01: Failed attempts: clippy on the first M4.3a build
+
+Decision: Record the two clippy errors from the first `cargo clippy --all-targets --locked -- -D warnings` run (exit 101) and their fixes.
+Alternatives considered: Allow the lints locally. Box the large error value.
+Reason: AGENTS.md requires recording failed attempts, and the fixes keep the warnings-as-errors gate without exceptions. The errors were: `clippy::result_large_err` on `fetch_text`, whose `Result<String, JobOutcome<OfficialPayload>>` error carries a whole summary in its `Done` variant (at least 192 bytes); and `clippy::empty_line_after_doc_comments` in `ui/mod.rs`, where the removed status-line type left its doc comment floating above the next constant.
+Outcome: `fetch_text` now returns `Result<String, FetchFailure>`, a small cancelled-or-failed enum that callers map to `JobOutcome` with `into_outcome`. The stray doc comment moved onto the `OfficialPayload` re-export in `ui/mod.rs`. Clippy then passes with no warnings.
+
+## 2027-01-01: Failed attempt: first M4.3a live smoke, and the parser fixes it forced
+
+Decision: Record that the first live pseudo-terminal smoke run of the built app failed on the featured region, and fix the causes in this item rather than shipping screens that fail on live data. The smoke loaded the world summary, pressed `g`, and the Region screen reported "region response not understood: API response field ORDER is not valid: expected an integer."
+Alternatives considered: Ship the screens against the recorded fixtures only and leave live shapes to a later item. Treat every non-integer ORDER as empty.
+Reason: The screens exist to show live data, and the M4.3 fixture region happened to use only positive orders and a real delegate. Checking the live response for the featured region (chriik_on_ferbougha_bay) showed `ORDER` -10 for its one officer: order is signed. The same response carried `DELEGATE` 0, and that region's site page shows "WA Delegate: None", so 0 means no delegate, not a nation named 0. A second smoke defect was ours, not the server's: pressing `e` kept the featured name in the input buffer, so typing a new name appended to it and produced a 404 for the concatenated name.
+Outcome: `Officer.order` is now `Option<i64>` parsed as a signed integer, and a delegate text of 0 parses as `None`, each with a unit test using the live shapes. The region input gained Ctrl+U (`ClearRegionName`) to clear the buffer while editing in place, covered by app and UI tests. The second smoke run passed (see the live check entry below).
+
+## 2027-01-01: M4.3a screen rendering: summary fields now, no scrolling yet
+
+Decision: The Region screen shows the input or target line, then the display name with its id, delegate, flag URL when present, tags, officers as "nation: office" lines, embassies as a counted comma list, and the factbook body last. The World screen shows nation and region counts, the featured region with its `g` hint, the last event id, and the new nations list. Long bodies are clipped by the pane, as on every screen so far, because the shell has no scrolling state.
+Alternatives considered: Add scrolling for the factbook and lists in this item. Show only counts and omit the factbook. Put the factbook before the lists so it is never clipped.
+Reason: Scrolling is a new shell-wide state (offset, keys, mouse wheel meaning) that belongs with the first long-list screen, and happenings will need the same decision. The factbook last keeps the identifying fields visible on a short terminal, and a 100 by 40 terminal shows the factbook start below the lists for typical regions.
+Outcome: Rendering is covered by fixture-based integration tests in `tests/region_world_screens.rs` at 100 by 40 and 100 by 30, plus empty-state text that names the next key to press.
+
+## 2027-01-01: License left open again
+
+Decision: Do not choose a license in M4.3a.
+Alternatives considered: Pick MIT or Apache-2.0 as the default for the screens work.
+Reason: The license is the user's legal choice and MASTER.md leaves it open for the user, as recorded in M1 and M3. Everything else MASTER.md left open for this item (the Region screen input) is decided above.
+Outcome: No LICENSE file exists. HANDOFF.md still asks the user to choose.
+
+## 2027-01-01: M4.3a verification
+
+Decision: Verify M4.3a with the full local gate on Rust 1.85.1 and record it.
+Outcome: `cargo fmt --all -- --check` passes. `cargo clippy --all-targets --locked -- -D warnings` passes with no warnings (after the two fixes in the clippy entry above). `cargo test --locked` passes: 138 lib unit tests, 1 binary test, 11 http_client tests (1 ignored live test), 5 official_endpoints tests, 5 official_shards tests, 6 region_world_screens tests, 2 tui_shell tests, 6 worker_plumbing tests, and 0 doc tests. The first full test run passed before the live-smoke parser fixes (136 lib tests); the suite was rerun after those fixes. The release build and binary size were not measured, because M4.3a is not a release. The ignored live test was not rerun.
+
+## 2027-01-01: M4.3a live check of the Region and World screens through the app binary
+
+Decision: Run the built debug binary under a pseudo terminal with a 120 by 40 window, in a temporary config directory, and record the run. This is a manual check, never part of CI. The final run made four public unauthenticated requests: the world summary, the featured region summary, the typed The North Pacific region summary, and `a=version`. Earlier probes in this session (the failed first smoke, one featured-region response inspection, one delegate probe for the_west_pacific, and one anonymous fetch of the featured region's site page to confirm the delegate meaning) were also public and read only.
+Alternatives considered: Rely only on fixture and fake-transport tests. Skip the featured-region jump because its target changes daily.
+Reason: M4.3a wires new keys, a modal input, a typed cross-thread payload, and two new jobs into the assembled binary. Fixture tests cannot show that the featured region's live shape parses or that typing in the input reaches the region request. The User-Agent carried no nation segment, because no nation is configured.
+Outcome: Pressing `n` saved `updates_enabled=false`. `4` then `r` loaded the world summary (footer "World loaded: 339630 nations, 32440 regions." at that moment) with the featured region shown. `g` loaded the featured region chriik_on_ferbougha_bay, showing "Delegate: none" and its officer, which proves the signed ORDER and delegate 0 fixes on live data. `e`, Ctrl+U, typing "the north pacific", and Enter loaded The North Pacific with delegate, tags, and officers rendered. `v` showed "NationStates API version 13.", so the pin stays at 13. `q` exited 0.

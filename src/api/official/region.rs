@@ -21,7 +21,8 @@ pub struct RegionSummary {
     pub id: RegionName,
     /// Display name as the server returned it, entity-decoded.
     pub name: String,
-    /// Delegate, or None for a governorless region.
+    /// Delegate, or None when the shard is absent or the server sends 0,
+    /// which means the region has no WA delegate.
     pub delegate: Option<NationName>,
     /// Factbook body, or None when the shard was not requested. The body is
     /// returned as written, with CDATA and one entity decode undone.
@@ -47,8 +48,9 @@ pub struct Officer {
     pub time: Option<u64>,
     /// Nation that assigned the office, when present.
     pub by: Option<NationName>,
-    /// Display order, when present.
-    pub order: Option<u32>,
+    /// Display order, when present. Signed: the server sends negative
+    /// values (live recheck 2027-01-01: ORDER -10).
+    pub order: Option<i64>,
 }
 
 /// One happening line.
@@ -105,7 +107,7 @@ fn parse_officer(inner: &str) -> Result<Officer, ParseError> {
     };
     let by = parse_nation_field(inner, "BY")?;
     let order = match first_element_text(inner, "ORDER") {
-        Some(text) => Some(text.parse::<u32>().map_err(|_| ParseError::InvalidValue {
+        Some(text) => Some(text.parse::<i64>().map_err(|_| ParseError::InvalidValue {
             field: "ORDER",
             reason: "expected an integer".to_string(),
         })?),
@@ -134,7 +136,13 @@ pub fn parse_region_summary(xml: &str) -> Result<RegionSummary, ParseError> {
         field: "NAME",
         reason: err.to_string(),
     })?;
-    let delegate = parse_nation_field(xml, "DELEGATE")?;
+    // A delegate value of 0 means the region has no WA delegate, confirmed
+    // live on 2027-01-01 against the site page for the same region, which
+    // shows "WA Delegate: None" while the API sends <DELEGATE>0</DELEGATE>.
+    let delegate = match first_element_text(xml, "DELEGATE") {
+        Some(text) if text.trim() == "0" => None,
+        _ => parse_nation_field(xml, "DELEGATE")?,
+    };
     let factbook = raw_element(xml, "FACTBOOK")
         .map(|raw| decode_entities_full(strip_cdata(raw)).trim().to_string());
     let flag = first_element_text(xml, "FLAG");
@@ -255,6 +263,26 @@ mod tests {
             Some("test_founder")
         );
         assert_eq!(officer.order, Some(1));
+    }
+
+    #[test]
+    fn negative_order_and_zero_delegate_parse() {
+        // Live shapes confirmed 2027-01-01 (see DECISIONS.md, M4.3a live
+        // smoke entry): ORDER can be negative, and DELEGATE 0 means the
+        // region has no WA delegate.
+        let xml = "<REGION><NAME>R</NAME><DELEGATE>0</DELEGATE><OFFICERS>\
+                   <OFFICER><NATION>n</NATION><OFFICE>O</OFFICE><ORDER>-10</ORDER></OFFICER>\
+                   </OFFICERS></REGION>";
+        let summary = match parse_region_summary(xml) {
+            Ok(summary) => summary,
+            Err(err) => panic!("summary rejected: {err}"),
+        };
+        assert_eq!(summary.delegate, None);
+        let officer = match summary.officers.first() {
+            Some(officer) => officer,
+            None => panic!("officer must be parsed"),
+        };
+        assert_eq!(officer.order, Some(-10));
     }
 
     #[test]

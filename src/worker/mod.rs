@@ -102,7 +102,8 @@ impl fmt::Display for JobFailure {
 }
 
 /// What a job produced. `T` is the payload the loop can use; the shell
-/// currently uses a status line, and endpoint screens will widen it.
+/// uses `OfficialPayload` (a status line or a parsed Region or World
+/// summary, M4.3a).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobOutcome<T> {
     /// The job finished and produced a value.

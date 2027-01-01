@@ -3,6 +3,7 @@
 //! These use fake transports and recorded values only. They never call the
 //! live NationStates API.
 
+use nstui::api::official::jobs::OfficialPayload;
 use nstui::app::{App, Effect};
 use nstui::config::Config;
 use nstui::http::backoff::BackoffPolicy;
@@ -150,13 +151,13 @@ fn worker_job_reports_cancellation_to_the_app() {
         updates_enabled: Some(false),
         nation: None,
     });
-    let mut worker: Worker<String> = Worker::new();
+    let mut worker: Worker<OfficialPayload> = Worker::new();
 
     let handle = app.begin_wait("Checking API version");
     let token = handle.cancel().clone();
     let transport = ScriptedTransport::new(vec![503, 200], Arc::clone(&calls))
         .cancelling_on_first(token.clone());
-    let job: nstui::worker::Job<String> = Box::new(move |cancel| {
+    let job: nstui::worker::Job<OfficialPayload> = Box::new(move |cancel| {
         let mut client = match Client::with_transport(transport, config(fast_backoff())) {
             Ok(client) => client,
             Err(err) => {
@@ -166,7 +167,9 @@ fn worker_job_reports_cancellation_to_the_app() {
             }
         };
         match client.execute_cancellable(request(), cancel) {
-            Ok(_) => JobOutcome::Done("unexpected success".to_string()),
+            Ok(_) => JobOutcome::Done(OfficialPayload::StatusLine(
+                "unexpected success".to_string(),
+            )),
             Err(HttpError::Cancelled) => JobOutcome::Cancelled,
             Err(err) => JobOutcome::Failed(nstui::worker::JobFailure::new(format!(
                 "version check failed: {err}"
