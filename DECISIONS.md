@@ -631,3 +631,10 @@ Outcome: `tests/official_shards.rs` passes against the fixtures. Nineteen public
 
 Decision: Verify M4.3 with the full local gate and record it.
 Outcome: `cargo fmt --all -- --check` passes. `cargo clippy --all-targets --locked -- -D warnings` passes, exit 0, with no warnings. `cargo test --locked` passes on Rust 1.85.1: 124 lib unit tests, 1 binary test, 11 http_client tests (1 ignored live test), 5 official_endpoints tests, 5 official_shards tests, 2 tui_shell tests, 6 worker_plumbing tests, and 0 doc tests. One test failed on the first run: `official_shards::region_fixture_parses_the_summary` expected 43 embassies, but the fixture has two `<EMBASSY type="invited">` elements and the parser correctly returned 45. The expected count was corrected and the suite passes. The release build and binary size were not measured, because M4.3 is not a release. The ignored live test was not rerun.
+
+## 2026-12-31: M4.3 push, refspec syntax mistake, and CI result
+
+Decision: Record the push and the CI result for the M4.3 code commit `386882b`.
+Alternatives considered: Leave the failed push attempt out of the record. Push with the token in the URL (rejected, see the clone and push entries above).
+Reason: HANDOFF.md requires the CI result after every push, and AGENTS.md requires every failed attempt to be recorded so later sessions skip the dead end.
+Outcome: The first push attempt failed locally with `fatal: Could not read from remote repository` and an ssh error `Could not resolve hostname head`, because `git push HEAD:main` without a remote name makes git parse `HEAD:main` as an scp-style remote with host `HEAD`. Nothing was sent to the remote. The retry `git push origin HEAD:main` succeeded (`f80d2e1..386882b`). The `GIT_ASKPASS` helper was syntax-checked, deleted after use, and `.git/config` was checked for the token afterwards (none). CI run 53063357001 on `main` for `386882b` completed with success: checkout, toolchain 1.85.1, cache, format check, clippy, and tests all passed. Later sessions: push `git push origin HEAD:main`.

@@ -55,7 +55,7 @@ Toolchain: Rust 1.85.1 (CI pin). Use `--locked` everywhere. Cargo.lock is commit
 - Manual live smoke check (never in CI): `NSTUI_LIVE_NATION=testlandia cargo test --locked --test http_client live_ -- --ignored`
 - Manual shell smoke check (never in CI): run the built binary in a real terminal, or under a PTY. Press `n` at the first-launch prompt and confirm the config file gains `updates_enabled=false`; press `v` and confirm the footer shows the API version (this makes one live `a=version` request); press `v` again and press Esc during the wait and confirm the footer says "Cancelling." and then "Cancelled."; press `q` and confirm exit 0. Esc at the prompt must create no config file.
 
-The latest CI run on `main` is recorded in the M4.3 push entry in DECISIONS.md. The default branch is `main`; push `HEAD:main` (see DECISIONS.md, M4.2 push entry).
+CI run 53063357001 on `main` for the M4.3 code commit `386882b` completed with success (checkout, toolchain 1.85.1, cache, format check, clippy, and tests). The default branch is `main`; push `git push origin HEAD:main` (see DECISIONS.md, M4.3 push entry).
 
 Local status on 2026-12-31 (M4.3), on the committed tree with Rust 1.85.1: `cargo fmt --all -- --check` passes, `cargo clippy --all-targets --locked -- -D warnings` passes (exit 0), and `cargo test --locked` passes with 124 lib unit tests, 1 binary test, 11 http_client tests (1 ignored live test), 5 official_endpoints tests, 5 official_shards tests, 2 tui_shell tests, 6 worker_plumbing tests, and 0 doc tests. The ignored live test was not rerun.
 
