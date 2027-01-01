@@ -713,3 +713,10 @@ Decision: Run the built debug binary under a pseudo terminal with a 120 by 40 wi
 Alternatives considered: Rely only on fixture and fake-transport tests. Skip the featured-region jump because its target changes daily.
 Reason: M4.3a wires new keys, a modal input, a typed cross-thread payload, and two new jobs into the assembled binary. Fixture tests cannot show that the featured region's live shape parses or that typing in the input reaches the region request. The User-Agent carried no nation segment, because no nation is configured.
 Outcome: Pressing `n` saved `updates_enabled=false`. `4` then `r` loaded the world summary (footer "World loaded: 339630 nations, 32440 regions." at that moment) with the featured region shown. `g` loaded the featured region chriik_on_ferbougha_bay, showing "Delegate: none" and its officer, which proves the signed ORDER and delegate 0 fixes on live data. `e`, Ctrl+U, typing "the north pacific", and Enter loaded The North Pacific with delegate, tags, and officers rendered. `v` showed "NationStates API version 13.", so the pin stays at 13. `q` exited 0.
+
+## 2027-01-01: M4.3a push and CI result
+
+Decision: Record the push and the CI result for the M4.3a code commit `8680b38`.
+Alternatives considered: Put the token in the push URL (rejected, see the clone and push entries above). Skip checking CI because the format and lint gate passed locally.
+Reason: HANDOFF.md requires checking the CI result after every push, and the CI run on a Linux runner is an independent check of the pinned toolchain.
+Outcome: The push succeeded on the first attempt (`b5f2a78..8680b38`) with the `GIT_ASKPASS` helper reading `GITHUB_TOKEN` from the environment. The helper was syntax-checked with `sh -n`, deleted after use, and `.git/config` was checked for a token afterwards (none). CI run 53142689311 on `main` for `8680b38` completed with success: checkout, toolchain 1.85.1, cache, format check, clippy with `-D warnings`, and tests all passed. HANDOFF.md records this run.
