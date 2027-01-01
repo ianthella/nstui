@@ -1,0 +1,14 @@
+HTTP/2 200 
+content-type: text/xml; charset=utf-8
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 49
+ratelimit-reset: 30
+
+<WORLD>
+<NUMNATIONS>339555</NUMNATIONS>
+<NUMREGIONS>32443</NUMREGIONS>
+<FEATUREDREGION>effort</FEATUREDREGION>
+<NEWNATIONS>christian_card_fellowship,jsn3,balinghoy,big_bejr,zilber,jsn2,jsn1,costa_and_rica,mabaskaika,intjcted_nervun,waristania_2,florao_da_america,i_am_evil_lee_kibum,simulation_of_india,galizia_und_lodomeria,calgar,nikholauss,nikholaus,quethlan,the_free_omsk_territory,plut0,pilsbury,zarko-zamady,fle_al_of_al,agarthastan_prime,the_1st_socialist_republic_of_england,empresses,capitiland,the_north_pacific_republic,ashfrost,cards_server_people_watcher,the_montenegrin,the_montenegro,gyoku,numenustwo,mipa,mepa,trullaguasanullagar,giye,brodost,the_malignant_dominion_of_blightfall,gyo,gyori,the_puppet_of_holdenbourg,giyo,greater_vayronia,gyomi,kingdom_of_log_out,gyome,happy_new_year_2006</NEWNATIONS>
+<LASTEVENTID>398543387</LASTEVENTID>
+</WORLD>

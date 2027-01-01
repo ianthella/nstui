@@ -1,0 +1,52 @@
+HTTP/2 200 
+content-type: text/xml; charset=utf-8
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 49
+ratelimit-reset: 30
+
+<REGION id="the_north_pacific">
+<HAPPENINGS>
+<EVENT>
+<TIMESTAMP>1798755093</TIMESTAMP>
+<TEXT>@@big_bejr@@ was founded.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798754216</TIMESTAMP>
+<TEXT>@@florao_da_america@@ departed this region for %%the_leftist_assembly%%.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798753137</TIMESTAMP>
+<TEXT>@@florao_da_america@@ was founded.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798753023</TIMESTAMP>
+<TEXT>@@simulation_of_india@@ was founded.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798751470</TIMESTAMP>
+<TEXT>@@the_north_pacific_republic@@ arrived from %%the_east_pacific%%.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798750156</TIMESTAMP>
+<TEXT>@@mipa@@ was founded.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798750091</TIMESTAMP>
+<TEXT>@@mepa@@ was founded.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798749618</TIMESTAMP>
+<TEXT>@@skanndia@@ arrived from %%the_pacific%%.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798747818</TIMESTAMP>
+<TEXT>@@kingdom_of_shiver_me_timbers@@ departed this region for %%elite_ball_knowledge%%.</TEXT>
+</EVENT>
+<EVENT>
+<TIMESTAMP>1798747815</TIMESTAMP>
+<TEXT>@@kingdom_of_shiver_me_timbers@@ was founded.</TEXT>
+</EVENT>
+
+</HAPPENINGS>
+</REGION>

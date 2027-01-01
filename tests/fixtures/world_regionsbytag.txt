@@ -1,0 +1,10 @@
+HTTP/2 200 
+content-type: text/xml; charset=utf-8
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 49
+ratelimit-reset: 30
+
+<WORLD>
+<REGIONS>Aeternum,Aggregate,Alliance of Storage Power,Alliance of Supreme Powers,Amberleigh,Ambition,ArilCards Inc,Artificial Solar System,Avril Lavigne Nation,Balder,Baltoscandia,bat,Brest Oblast,Carcassonne,Cebulon,Chicken overlords,Communitas,Concord,Council of Asia,Crestwood Heights,Danish Wonderland,Dimmersun,Earexplodian Armed Forces,Edoca,Elite Ball Knowledge,eta,ETU ETJ Lovarpia,Europe,Europeia,Eye,Genesius Union,Giovanniland,Herta Space Station,Holmond Holdings,Horizon,Imperial CommonWealth of Bharat Desham,Imperium Christianum,Incoherent Theming,Interastral Peace Corporation,Izern,junk,Koprulu Sector,Ladingtore,Lair of the Dragons,Lazarus,Mikes Hope,NDR Depository Region,Nearspace Omniverse,neck,Nikosian dead zone,Novaya Zemlya,OC Hivemind,One Frankish Tomorrow,Ordo Imperialia,Osiris,OTC Markets,Pacifism,Penacony,Prison,Realm of Dogs,Remembrance,Saint Osmund,Snep,Starlight,State,Story,Talonia,The Blades,The catholic military orders,The Communist Bloc,The Dogeland Alliance,The East Pacific,The Frontier Sea,The Funian Puppet Region,The General Committee of Prolya,The grimy backyard of Bigej,The Leftist Assembly,The North Pacific,the Outback,the Pacific,the Plains of Perdition,the Rejected Realms,The Rubber Room,the South Pacific,The UMNS,The Underworld of Hell,the West Pacific,TNP Wolf Farmland,Vylixan Prime</REGIONS>
+</WORLD>

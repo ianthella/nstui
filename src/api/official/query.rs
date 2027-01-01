@@ -75,9 +75,104 @@ pub enum Scope {
     World,
 }
 
-/// A non-empty list of shard names, each validated.
+fn validate_shard_name(name: &str) -> Result<String, HttpError> {
+    let valid = !name.is_empty()
+        && name.len() <= MAX_SHARD_NAME_BYTES
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if !valid {
+        return Err(HttpError::InvalidRequest(format!(
+            "shard name {name:?} must be 1 to {MAX_SHARD_NAME_BYTES} lowercase letters, digits, or underscores"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+/// One shard in a `q=` list, with optional parameters appended after `;`.
+/// For example `regionsbytag;tags=socialist,-minuscule` or
+/// `happenings;limit=5`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShardList(Vec<String>);
+pub struct ShardSpec {
+    name: String,
+    parameters: Vec<(String, String)>,
+}
+
+impl ShardSpec {
+    /// A shard with no parameters. The name uses lowercase ASCII letters,
+    /// digits, and underscores.
+    pub fn new(name: &str) -> Result<Self, HttpError> {
+        Ok(ShardSpec {
+            name: validate_shard_name(name)?,
+            parameters: Vec::new(),
+        })
+    }
+
+    /// Append one `;key=value` parameter. The key uses the same alphabet as
+    /// a shard name. The value is percent-encoded where it could otherwise
+    /// change the query structure.
+    pub fn with_parameter(mut self, key: &str, value: &str) -> Result<Self, HttpError> {
+        let key = validate_shard_name(key)?;
+        if value.is_empty() {
+            return Err(HttpError::InvalidRequest(format!(
+                "parameter {key} needs a value"
+            )));
+        }
+        let value = encode_parameter_value(value)?;
+        self.parameters.push((key, value));
+        Ok(self)
+    }
+
+    /// The shard name without parameters.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The parameters in the order they were added.
+    pub fn parameters(&self) -> &[(String, String)] {
+        &self.parameters
+    }
+
+    /// The shard as it appears in `q=`: `name`, then `;key=value` for each
+    /// parameter.
+    pub fn as_query_value(&self) -> String {
+        let mut out = self.name.clone();
+        for (key, value) in &self.parameters {
+            out.push(';');
+            out.push_str(key);
+            out.push('=');
+            out.push_str(value);
+        }
+        out
+    }
+}
+
+/// Percent-encode a shard parameter value. Unreserved characters, `+`, and
+/// the tag separators `,` and `-` are left as written. `&`, `=`, `;`, `#`,
+/// and `%` are rejected because they would change the query structure or an
+/// escape. Spaces become `%20`. The server decodes `%20`, confirmed live on
+/// 2026-12-31.
+fn encode_parameter_value(value: &str) -> Result<String, HttpError> {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b',' | b'.' | b'-' | b'_') {
+            out.push(char::from(byte));
+        } else if byte == b' ' {
+            out.push_str("%20");
+        } else if byte.is_ascii_control() || matches!(byte, b'&' | b'=' | b';' | b'#' | b'%') {
+            return Err(HttpError::InvalidRequest(format!(
+                "shard parameter value contains a character that cannot be used: {byte:?}"
+            )));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    Ok(out)
+}
+
+/// A non-empty list of shard specs, each validated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShardList(Vec<ShardSpec>);
 
 impl ShardList {
     /// Validate shard names. Names use lowercase ASCII letters, digits, and
@@ -90,24 +185,29 @@ impl ShardList {
         }
         let mut out = Vec::with_capacity(names.len());
         for name in names {
-            let valid = !name.is_empty()
-                && name.len() <= MAX_SHARD_NAME_BYTES
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-            if !valid {
-                return Err(HttpError::InvalidRequest(format!(
-                    "shard name {name:?} must be 1 to {MAX_SHARD_NAME_BYTES} lowercase letters, digits, or underscores"
-                )));
-            }
-            out.push((*name).to_string());
+            out.push(ShardSpec::new(name)?);
         }
         Ok(ShardList(out))
     }
 
-    /// Shard names joined with `+`, as the API expects in `q=`.
+    /// A list from already-validated shard specs. The list must not be
+    /// empty.
+    pub fn from_specs(specs: Vec<ShardSpec>) -> Result<Self, HttpError> {
+        if specs.is_empty() {
+            return Err(HttpError::InvalidRequest(
+                "at least one shard name is required".to_string(),
+            ));
+        }
+        Ok(ShardList(specs))
+    }
+
+    /// Shard specs joined with `+`, as the API expects in `q=`.
     pub fn as_query_value(&self) -> String {
-        self.0.join("+")
+        self.0
+            .iter()
+            .map(ShardSpec::as_query_value)
+            .collect::<Vec<_>>()
+            .join("+")
     }
 }
 
@@ -237,5 +337,98 @@ mod tests {
     fn encode_component_escapes_reserved_characters() {
         assert_eq!(encode_component("a&b=c d"), "a%26b%3Dc%20d");
         assert_eq!(encode_component("plain-name_1.2~x"), "plain-name_1.2~x");
+    }
+
+    #[test]
+    fn shard_spec_renders_parameters_after_a_semicolon() {
+        let spec = match ShardSpec::new("regionsbytag")
+            .and_then(|spec| spec.with_parameter("tags", "socialist,-minuscule"))
+        {
+            Ok(spec) => spec,
+            Err(err) => panic!("spec rejected: {err}"),
+        };
+        assert_eq!(spec.name(), "regionsbytag");
+        assert_eq!(
+            spec.as_query_value(),
+            "regionsbytag;tags=socialist,-minuscule"
+        );
+        assert_eq!(spec.parameters().len(), 1);
+    }
+
+    #[test]
+    fn shard_spec_encodes_spaces_in_values() {
+        let spec = match ShardSpec::new("regionsbytag")
+            .and_then(|spec| spec.with_parameter("tags", "Security Council"))
+        {
+            Ok(spec) => spec,
+            Err(err) => panic!("spec rejected: {err}"),
+        };
+        assert_eq!(
+            spec.as_query_value(),
+            "regionsbytag;tags=Security%20Council"
+        );
+    }
+
+    #[test]
+    fn shard_spec_rejects_bad_names_and_values() {
+        assert!(ShardSpec::new("").is_err());
+        assert!(ShardSpec::new("Name").is_err());
+        assert!(ShardSpec::new("a+b").is_err());
+        let spec = match ShardSpec::new("happenings") {
+            Ok(spec) => spec,
+            Err(err) => panic!("spec rejected: {err}"),
+        };
+        assert!(spec.clone().with_parameter("limit", "").is_err());
+        assert!(spec.clone().with_parameter("Bad", "1").is_err());
+        assert!(spec.clone().with_parameter("limit", "1&2").is_err());
+        assert!(spec.clone().with_parameter("limit", "1;2").is_err());
+        assert_eq!(
+            spec.with_parameter("limit", "5")
+                .map(|s| s.as_query_value())
+                .ok()
+                .as_deref(),
+            Some("happenings;limit=5")
+        );
+    }
+
+    #[test]
+    fn shard_list_from_specs_joins_with_plus() {
+        let first = match ShardSpec::new("numnations") {
+            Ok(spec) => spec,
+            Err(err) => panic!("spec rejected: {err}"),
+        };
+        let second = match ShardSpec::new("regionsbytag")
+            .and_then(|spec| spec.with_parameter("tags", "gargantuan"))
+        {
+            Ok(spec) => spec,
+            Err(err) => panic!("spec rejected: {err}"),
+        };
+        let list = match ShardList::from_specs(vec![first, second]) {
+            Ok(list) => list,
+            Err(err) => panic!("list rejected: {err}"),
+        };
+        assert_eq!(
+            list.as_query_value(),
+            "numnations+regionsbytag;tags=gargantuan"
+        );
+        assert!(ShardList::from_specs(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn parameterized_world_url_is_well_formed() {
+        let spec = match ShardSpec::new("regionsbytag")
+            .and_then(|spec| spec.with_parameter("tags", "gargantuan"))
+        {
+            Ok(spec) => spec,
+            Err(err) => panic!("spec rejected: {err}"),
+        };
+        let list = match ShardList::from_specs(vec![spec]) {
+            Ok(list) => list,
+            Err(err) => panic!("list rejected: {err}"),
+        };
+        assert_eq!(
+            shard_url(&Scope::World, &list),
+            "https://www.nationstates.net/cgi-bin/api.cgi?q=regionsbytag;tags=gargantuan"
+        );
     }
 }

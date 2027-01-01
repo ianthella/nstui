@@ -1,0 +1,187 @@
+HTTP/2 200 
+content-type: text/xml; charset=utf-8
+ratelimit-limit: 50
+ratelimit-policy: 50;w=30
+ratelimit-remaining: 49
+ratelimit-reset: 30
+
+<REGION id="the_north_pacific">
+<NAME>The North Pacific</NAME>
+<FACTBOOK><![CDATA[[b][color=#245896]Welcome to The North Pacific![/color][/b]
+[i][color=#257DDB]Where the democracy is strong, the debate robust, and the rum plentiful![/color][/i]
+
+[hr][b][color=#245896][font=nationstates]&amp;#59407;[/font] Security Notice:[/color][/b] [color=#257DDB]Please join the [/color][b][url=page=un][color=#245896][font=nationstates]&amp;#59425;[/font] World Assembly[/color][/url][/b][color=#257DDB] and endorse [/color][b][url=nation=islandwalk#endorse][color=#B22220][font=nationstates]&amp;#59469;[/font] Delegate Islandwalk[/color][/url][/b][color=#257DDB], [/color][b][url=nation=treekidistan#endorse][color=#800001][font=nationstates]&amp;#59470;[/font] Vice Delegate Treekidistan[/color][/url][/b][color=#257DDB], and the [/color][b][url=page=dispatch/id=485372][color=#B6850C][font=nationstates]&amp;#59416;[/font] Security Council[/color][/url][/b]
+
+[hr][b][color=#245896][font=nationstates]&amp;#59402;[/font] New to TNP?[/color][/b][color=#257DDB] Check out our [/color][url=https://www.nationstates.net/page=dispatch/id=851343][color=#245896][font=nationstates]&amp;#59399;[/font] [b]Handbook[/b][/url][/color][color=#257DDB] &amp; [/color] [url=https://www.nationstates.net/page=dispatch/id=338370][color=#245896][font=nationstates]&amp;#59453;[/font] [b]WADP[/b][/color][/url][color=#257DDB], and apply for [/color][url=https://forum.thenorthpacific.org/topic/9145386/][color=#245896][font=nationstates]&amp;#59426;[/font] [b]Citizenship[/b][/color][/url]
+
+[hr][url=https://nationstates.net/page=dispatch/id=485373][color=#245896][b][font=nationstates]&amp;#59396;[/font] Get Involved[/color][/url] | [url=https://discord.gg/rEAnbpun4k][color=#257DDB][font=nationstates]&amp;#59431;[/font] Regional Discord Server[/color][/url] | [url=https://forum.thenorthpacific.org/][color=#245896][font=nationstates]&amp;#59435;[/font] Regional Forums[/color][/url] | [url=http://forum.thenorthpacific.org/pages/endorse/][color=#257DDB][font=nationstates]&amp;#59437;[/font] Endorse Everyone[/color][/url] | [url=page=dispatch/id=1167538][color=#245896][font=nationstates]&amp;#59443;[/font] RMB Guidelines[/color][/url][/b]
+
+[hr][color=#245896][font=nationstates]&amp;#59425;[/font] [b]WA Votes:[/b][/color]
+[list][*][url=https://www.nationstates.net/page=ga][color=#257DDB][b][font=nationstates]&amp;#59441;[/font] General Assembly[/url]: [/b][/color][color=red][b][font=nationstates]&amp;#59444;[/font] AGAINST[/b][/color][url=https://www.nationstates.net/page=dispatch/id=2842800][color=#257DDB] ~ Why?[/color][/url]
+[*][url=https://www.nationstates.net/page=sc][color=#257DDB][b][font=nationstates]&amp;#59452;[/font] Security Council[/url]: [/b][/color][color=green][b][font=nationstates]&amp;#59444;[/font] FOR[/b][/color][url=https://www.nationstates.net/page=dispatch/id=2839928][color=#257DDB] ~ Why?[/color][/url][/list]
+
+[hr][color=#245896][font=nationstates]&amp;#59442;[/font] [b]Regional News: [/b][/color] [color=#257DDB]Happy Holidays![/color]
+
+[hr][b][url=https://forum.thenorthpacific.org/topic/9145386/][color=#245896][font=nationstates]&amp;#59426;[/font] Citizenship[/color][/url] | [url=https://forum.thenorthpacific.org/topic/7198621/][color=#257DDB][font=nationstates]&amp;#59419;[/font] Executive Staff[/color][/url] | [url=https://forum.thenorthpacific.org/topic/9145375/][color=#245896][font=nationstates]&amp;#59462;[/font] North Pacific Army[/color][/url] | [url=https://www.nationstates.net/page=tranche/trancheid=31][color=#257DDB][font=nationstates]&amp;#59441;[/font] Tranche[/color][/url] | [url=page=dispatch/id=850652][color=#245896][font=nationstates]&amp;#59471;[/font] RolePlay[/color][/url] | [url=page=dispatch/id=1284592][color=#257DDB][font=nationstates]&amp;#59468;[/font] Cards Guild[/color][/url] | [url=https://www.nationstates.net/page=dispatch/id=468681][color=#245896][font=nationstates]&amp;#59401;[/font] Embassy Policy[/b][/color][/url]]]></FACTBOOK>
+<DELEGATE>islandwalk</DELEGATE>
+<OFFICERS>
+<OFFICER><NATION>chipoli</NATION>
+<OFFICE>Minister of Foreign Affairs</OFFICE>
+<AUTHORITY>ACEP</AUTHORITY>
+<TIME>1794554706</TIME>
+<BY>halsoni</BY>
+<ORDER>2</ORDER>
+</OFFICER>
+<OFFICER><NATION>ethnon</NATION>
+<OFFICE>Lead Gameside Advocate</OFFICE>
+<AUTHORITY>ABCP</AUTHORITY>
+<TIME>1784106868</TIME>
+<BY>halsoni</BY>
+<ORDER>8</ORDER>
+</OFFICER>
+<OFFICER><NATION>great_bights_mum</NATION>
+<OFFICE>Queen of the North</OFFICE>
+<AUTHORITY>ABCP</AUTHORITY>
+<TIME>1791398063</TIME>
+<BY>halsoni</BY>
+<ORDER>9</ORDER>
+</OFFICER>
+<OFFICER><NATION>halsoni</NATION>
+<OFFICE>Security Councillor</OFFICE>
+<AUTHORITY>ABCP</AUTHORITY>
+<TIME>1795362770</TIME>
+<BY>islandwalk</BY>
+<ORDER>10</ORDER>
+</OFFICER>
+<OFFICER><NATION>inevitable_poverty</NATION>
+<OFFICE>Minister of World Assembly Affairs</OFFICE>
+<AUTHORITY>ACP</AUTHORITY>
+<TIME>1794554833</TIME>
+<BY>halsoni</BY>
+<ORDER>4</ORDER>
+</OFFICER>
+<OFFICER><NATION>new_charles</NATION>
+<OFFICE>Minister of Culture</OFFICE>
+<AUTHORITY>ACP</AUTHORITY>
+<TIME>1794554867</TIME>
+<BY>halsoni</BY>
+<ORDER>5</ORDER>
+</OFFICER>
+<OFFICER><NATION>northern_cheek</NATION>
+<OFFICE>Minister of Communications</OFFICE>
+<AUTHORITY>ACP</AUTHORITY>
+<TIME>1798426072</TIME>
+<BY>islandwalk</BY>
+<ORDER>6</ORDER>
+</OFFICER>
+<OFFICER><NATION>petronellania</NATION>
+<OFFICE>Senior Gameside Advocate</OFFICE>
+<AUTHORITY>CP</AUTHORITY>
+<TIME>1795717619</TIME>
+<BY>islandwalk</BY>
+<ORDER>11</ORDER>
+</OFFICER>
+<OFFICER><NATION>picairn</NATION>
+<OFFICE>Minister of Military Affairs</OFFICE>
+<AUTHORITY>ACP</AUTHORITY>
+<TIME>1794577958</TIME>
+<BY>halsoni</BY>
+<ORDER>3</ORDER>
+</OFFICER>
+<OFFICER><NATION>styrax</NATION>
+<OFFICE>Minister of State</OFFICE>
+<AUTHORITY>ACP</AUTHORITY>
+<TIME>1795717486</TIME>
+<BY>islandwalk</BY>
+<ORDER>7</ORDER>
+</OFFICER>
+<OFFICER><NATION>the_northern_light</NATION>
+<OFFICE>Regional Nation</OFFICE>
+<AUTHORITY>CP</AUTHORITY>
+<TIME>1545533871</TIME>
+<BY>siwale</BY>
+<ORDER>12</ORDER>
+</OFFICER>
+<OFFICER><NATION>treekidistan</NATION>
+<OFFICE>Vice Delegate &#x26; Minister of Integration</OFFICE>
+<AUTHORITY>ACP</AUTHORITY>
+<TIME>1794554744</TIME>
+<BY>halsoni</BY>
+<ORDER>1</ORDER>
+</OFFICER>
+
+</OFFICERS>
+<FLAG>https://www.nationstates.net/images/flags/uploads/rflags/the_north_pacific__543939.png</FLAG>
+<EMBASSIES>
+<EMBASSY>the West Pacific</EMBASSY>
+<EMBASSY>Balder</EMBASSY>
+<EMBASSY>Europeia</EMBASSY>
+<EMBASSY>the Plains of Perdition</EMBASSY>
+<EMBASSY>the Outback</EMBASSY>
+<EMBASSY>The League</EMBASSY>
+<EMBASSY>Talonia</EMBASSY>
+<EMBASSY>Europe</EMBASSY>
+<EMBASSY>the Rejected Realms</EMBASSY>
+<EMBASSY>Lazarus</EMBASSY>
+<EMBASSY>Carcassonne</EMBASSY>
+<EMBASSY>Taijitu</EMBASSY>
+<EMBASSY>Commonwealth of Sovereign States</EMBASSY>
+<EMBASSY>The East Pacific</EMBASSY>
+<EMBASSY>the South Pacific</EMBASSY>
+<EMBASSY>Starlight</EMBASSY>
+<EMBASSY>The Order of the Grey Wardens</EMBASSY>
+<EMBASSY>Equilism</EMBASSY>
+<EMBASSY>Stargate</EMBASSY>
+<EMBASSY>The Land of Kings and Emperors</EMBASSY>
+<EMBASSY>Empire of Great Britain</EMBASSY>
+<EMBASSY>The Region That Has No Big Banks</EMBASSY>
+<EMBASSY>Ridgefield</EMBASSY>
+<EMBASSY>Solstice</EMBASSY>
+<EMBASSY>Lands End</EMBASSY>
+<EMBASSY>Cape of Good Hope</EMBASSY>
+<EMBASSY>Anteria</EMBASSY>
+<EMBASSY>Conch Kingdom</EMBASSY>
+<EMBASSY>Greater Dienstad</EMBASSY>
+<EMBASSY>Spiritus</EMBASSY>
+<EMBASSY>Declansburg</EMBASSY>
+<EMBASSY>The Wellspring</EMBASSY>
+<EMBASSY>International Democratic Union</EMBASSY>
+<EMBASSY>The Union of Democratic States</EMBASSY>
+<EMBASSY>One big Island</EMBASSY>
+<EMBASSY>Gay</EMBASSY>
+<EMBASSY>The Free Nations Region</EMBASSY>
+<EMBASSY>Modern Gameplay Compact</EMBASSY>
+<EMBASSY>Anti Nazi Alliance</EMBASSY>
+<EMBASSY>Voidwolf</EMBASSY>
+<EMBASSY>Eladria</EMBASSY>
+<EMBASSY>The Frontier Sea</EMBASSY>
+<EMBASSY>Aesica</EMBASSY>
+<EMBASSY type="invited">Inter Galactical Assembly</EMBASSY>
+<EMBASSY type="invited">The Peaceplaician Hotel</EMBASSY>
+</EMBASSIES>
+<TAGS><TAG>Anti-Fascist</TAG>
+<TAG>Featured</TAG>
+<TAG>Regional Government</TAG>
+<TAG>Governorless</TAG>
+<TAG>Serious</TAG>
+<TAG>Social</TAG>
+<TAG>General Assembly</TAG>
+<TAG>Security Council</TAG>
+<TAG>Game Player</TAG>
+<TAG>Silly</TAG>
+<TAG>World Assembly</TAG>
+<TAG>Democratic</TAG>
+<TAG>LGBT</TAG>
+<TAG>Liberal</TAG>
+<TAG>Map</TAG>
+<TAG>Independent</TAG>
+<TAG>Trading Cards</TAG>
+<TAG>Issues Player</TAG>
+<TAG>Gargantuan</TAG>
+<TAG>Offsite Chat</TAG>
+<TAG>Multi-Species</TAG>
+<TAG>Feeder</TAG>
+<TAG>Offsite Forums</TAG>
+<TAG>Role Player</TAG>
+</TAGS>
+</REGION>
